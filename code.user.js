@@ -3955,12 +3955,11 @@
 
           const appendSelectPageButton = () => {
             $('#inventory_displaycontrols').append(`<div class="trade_offer_buttons">
-              <div>Select:</div>
               <a class="item_market_action_button item_market_action_button_green select_all">
-                  <span class="item_market_action_button_contents" style="text-transform:none">Everything</span>
+                  <span class="item_market_action_button_contents" style="text-transform:none">Select All</span>
               </a>
               <a class="item_market_action_button item_market_action_button_green select_page">
-                  <span class="item_market_action_button_contents" style="text-transform:none">This page</span>
+                  <span class="item_market_action_button_contents" style="text-transform:none">Select All On Page</span>
               </a>
           </div>`);
 
