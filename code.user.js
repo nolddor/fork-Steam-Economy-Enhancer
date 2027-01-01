@@ -1204,7 +1204,7 @@
                     : `Calculated price: ${money(row.referencePrice, row.currency)} · ${priceRatingLabel(row)}`;
 
             if (row.referencePrice != null && !row.priceCheckError && !isCommodityListing(row, state)) {
-                cell.title += ` Market reference for this item type; instance attributes may affect value.`;
+                cell.title += ' Market reference for this item type; instance attributes may affect value.';
             }
         }
 
@@ -5723,13 +5723,13 @@
                     </div>
                 `;
             } else if (TF2) {
-                buttonsHtml += `<a class="btn_green_white_innerfade btn_medium_wide sell_all_crates"><span>Sell All Crates</span></a>`;
+                buttonsHtml += '<a class="btn_green_white_innerfade btn_medium_wide sell_all_crates"><span>Sell All Crates</span></a>';
             }
 
             const sellButtons = $(`<div id="inventory_sell_buttons" class="see_inventory_buttons">${buttonsHtml}</div>`);
 
             const reloadButton =
-                $(`<a id="inventory_reload_button" class="btn_darkblue_white_innerfade btn_medium_wide reload_inventory" style="margin-right:12px" title="Shift+click clears cached prices before reloading"><span>Reload Inventory</span></a>`);
+                $('<a id="inventory_reload_button" class="btn_darkblue_white_innerfade btn_medium_wide reload_inventory" style="margin-right:12px" title="Shift+click clears cached prices before reloading"><span>Reload Inventory</span></a>');
 
             const logo = $('#inventory_logos')[0];
             logo.style.height = 'auto';
