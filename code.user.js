@@ -4,20 +4,17 @@
 // @namespace    https://github.com/Nuklon
 // @author       Nuklon
 // @license      MIT
-// @version      7.4.0
+// @version      7.5.8
 // @description  Enhances the Steam Inventory and Steam Market.
 // @match        https://steamcommunity.com/id/*/inventory*
 // @match        https://steamcommunity.com/profiles/*/inventory*
 // @match        https://steamcommunity.com/market*
 // @match        https://steamcommunity.com/tradeoffer*
-// @require      https://cdnjs.cloudflare.com/ajax/libs/jquery/3.7.1/jquery.min.js
-// @require      https://cdnjs.cloudflare.com/ajax/libs/jqueryui/1.14.1/jquery-ui.min.js
+// @require      https://cdnjs.cloudflare.com/ajax/libs/jquery/4.1.0/jquery.min.js
+// @require      https://cdnjs.cloudflare.com/ajax/libs/jqueryui/1.14.2/jquery-ui.min.js
 // @require      https://cdnjs.cloudflare.com/ajax/libs/async/3.2.6/async.js
 // @require      https://cdnjs.cloudflare.com/ajax/libs/localforage/1.10.0/localforage.min.js
-// @require      https://cdnjs.cloudflare.com/ajax/libs/luxon/3.5.0/luxon.min.js
-// @require      https://cdnjs.cloudflare.com/ajax/libs/list.js/2.3.1/list.js
-// @require      https://raw.githubusercontent.com/kapetan/jquery-observe/ca67b735bb3ae8d678d1843384ebbe7c02466c61/jquery-observe.js
-// @require      https://raw.githubusercontent.com/rmariuzzo/checkboxes.js/91bec667e9172ceb063df1ecb7505e8ed0bae9ba/src/jquery.checkboxes.js
+// @require      https://cdn.jsdelivr.net/gh/kapetan/jquery-observe@d3dcfaf54d9389189c2fad0c58781194d14e414a/jquery-observe.js
 // @grant        unsafeWindow
 // @homepageURL  https://github.com/Nuklon/Steam-Economy-Enhancer
 // @homepage     https://github.com/Nuklon/Steam-Economy-Enhancer
@@ -27,31 +24,3487 @@
 // ==/UserScript==
 
 /* disable some eslint rules until the code is cleaned up */
-/* global unsafeWindow, luxon, jQuery, async, List, localforage */
+/* global unsafeWindow, jQuery, async, localforage */
 /* eslint no-undef: off */
 
 // jQuery is already added by Steam, force no conflict mode.
 (function ($, async) {
     $.noConflict(true);
 
-    const PAGE_MARKET = 0;
-    const PAGE_MARKET_LISTING = 1;
+    //#region Settings
+    const SETTING_MIN_NORMAL_PRICE = 'SETTING_MIN_NORMAL_PRICE';
+    const SETTING_MAX_NORMAL_PRICE = 'SETTING_MAX_NORMAL_PRICE';
+    const SETTING_MIN_FOIL_PRICE = 'SETTING_MIN_FOIL_PRICE';
+    const SETTING_MAX_FOIL_PRICE = 'SETTING_MAX_FOIL_PRICE';
+    const SETTING_MIN_MISC_PRICE = 'SETTING_MIN_MISC_PRICE';
+    const SETTING_MAX_MISC_PRICE = 'SETTING_MAX_MISC_PRICE';
+    const SETTING_PRICE_OFFSET = 'SETTING_PRICE_OFFSET';
+    const SETTING_PRICE_MIN_CHECK_PRICE = 'SETTING_PRICE_MIN_CHECK_PRICE';
+    const SETTING_PRICE_MIN_LIST_PRICE = 'SETTING_PRICE_MIN_LIST_PRICE';
+    const SETTING_PRICE_ALGORITHM = 'SETTING_PRICE_ALGORITHM';
+    const SETTING_PRICE_IGNORE_LOWEST_Q = 'SETTING_PRICE_IGNORE_LOWEST_Q';
+    const SETTING_PRICE_HISTORY_HOURS = 'SETTING_PRICE_HISTORY_HOURS';
+    const SETTING_MARKET_PRICE_COLORS = 'SETTING_MARKET_PRICE_COLORS';
+    const SETTING_INVENTORY_PRICE_LABELS = 'SETTING_INVENTORY_PRICE_LABELS';
+    const SETTING_TRADEOFFER_PRICE_LABELS = 'SETTING_TRADEOFFER_PRICE_LABELS';
+    const SETTING_QUICK_SELL_BUTTONS = 'SETTING_QUICK_SELL_BUTTONS';
+    const SETTING_LAST_CACHE = 'SETTING_LAST_CACHE';
+
+    const inventoryButtonSettings = [
+        ['SELL_ALL', '.sell_all', 'Sell All Items'],
+        ['SELL_DUPLICATES', '.sell_all_duplicates', 'Sell All Duplicate Items'],
+        ['SELL_SELECTED', '.sell_selected', 'Sell Selected Items Automatically'],
+        ['SELL_CARDS', '.sell_all_cards', 'Sell All Cards'],
+        ['GEM_SELECTED', '.turn_into_gems', 'Turn Selected Items Into Gems'],
+        ['UNPACK_ALL', '.unpack_all_booster_packs', 'Unpack All Booster Packs'],
+        ['UNPACK_SELECTED', '.unpack_selected_booster_packs', 'Unpack Selected Booster Packs'],
+        ['GEM_DUPLICATES', '.gem_all_duplicates', 'Turn All Duplicate Items Into Gems'],
+        ['SELL_CRATES', '.sell_all_crates', 'Sell All Crates (TF2)']
+    ].map(([name, selector, label]) => ({ key: `SETTING_SHOW_${name}`, selector, label }));
+
+    const settingDefaults = {
+        SETTING_MIN_NORMAL_PRICE: 0.05,
+        SETTING_MAX_NORMAL_PRICE: 2.50,
+        SETTING_MIN_FOIL_PRICE: 0.15,
+        SETTING_MAX_FOIL_PRICE: 10,
+        SETTING_MIN_MISC_PRICE: 0.05,
+        SETTING_MAX_MISC_PRICE: 10,
+        SETTING_PRICE_OFFSET: 0.00,
+        SETTING_PRICE_MIN_CHECK_PRICE: 0.00,
+        SETTING_PRICE_MIN_LIST_PRICE: 0.03,
+        SETTING_PRICE_ALGORITHM: 1,
+        SETTING_PRICE_IGNORE_LOWEST_Q: 1,
+        SETTING_PRICE_HISTORY_HOURS: 12,
+        SETTING_MARKET_PRICE_COLORS: 1,
+        SETTING_INVENTORY_PRICE_LABELS: 1,
+        SETTING_TRADEOFFER_PRICE_LABELS: 1,
+        SETTING_QUICK_SELL_BUTTONS: 1,
+        SETTING_LAST_CACHE: 0,
+        ...Object.fromEntries(inventoryButtonSettings.map(setting => [setting.key, 1]))
+    };
+
+    function getSettingWithDefault(name) {
+        return getLocalStorageItem(name) ?? (name in settingDefaults ? settingDefaults[name] : null);
+    }
+
+    function setSetting(name, value) {
+        setLocalStorageItem(name, value);
+    }
+
+    function applyInventoryButtonSettings() {
+        for (const setting of inventoryButtonSettings) {
+            $(`#inventory_sell_buttons ${setting.selector}`).attr('data-see-inventory-hidden', getSettingWithDefault(setting.key) == 1 ? null : '');
+        }
+    }
+    //#endregion
+
+    injectSettingsStyles();
+
+    let storageSession;
+
+    // This does not work the same as the 'normal' session storage because opening a new browser session/tab will clear the cache.
+    // For this reason, a rolling cache is used.
+    if (getSessionStorageItem('SESSION') == null) {
+        let lastCache = getSettingWithDefault(SETTING_LAST_CACHE);
+
+        if (lastCache > 5) {
+            lastCache = 0;
+        }
+
+        setSetting(SETTING_LAST_CACHE, lastCache + 1);
+
+        storageSession = localforage.createInstance({
+            name: `see_session_${lastCache}`
+        });
+
+        storageSession.clear(); // Clear any previous data.
+        setSessionStorageItem('SESSION', lastCache);
+    } else {
+        storageSession = localforage.createInstance({
+            name: `see_session_${getSessionStorageItem('SESSION')}`
+        });
+    }
+
+    // The SSR market has neither the legacy DOM nor GetCurrencyCode/g_rgWalletInfo.
+    // Keep its initialization ahead of all code which requires those globals.
+    if (location.pathname.startsWith('/market')) {
+        initializeModernMarket();
+        return;
+    }
+
+    //#region Market reference pricing
+    // Apply user limits after the buy-price floor, so it cannot bypass the maximum.
+    // Prices in history are cents; fee conversion and an optional adjustment are supplied by the caller.
+    function calculateMarketReference(history, book, settings, beforeFees, now = Date.now(), adjustPrice = price => price) {
+        let value = 0;
+        let volume = 0;
+
+        for (const [date, price, quantity] of history || []) {
+            if (new Date(date).getTime() > now - settings.hours * 3600000) {
+                value += price * quantity;
+                volume += quantity;
+            }
+        }
+
+        const historyPrice = volume ? beforeFees(Math.floor(value / volume)) : 0;
+        let listingPrice = Number(book?.amtMinSellOrder) > 0 ? beforeFees(book.amtMinSellOrder) : 0;
+        const levels = book?.rgCompactSellOrders || [];
+
+        if (settings.ignoreLowest && levels.length >= 4) {
+            const secondPrice = beforeFees(levels[2]);
+            const secondQuantity = Number(levels[3]);
+            const ratio = 100 * (Number(levels[1]) / secondQuantity);
+
+            if (secondPrice > listingPrice && (
+                secondQuantity >= 1000 && ratio <= 5
+                || secondQuantity < 1000 && ratio <= 10
+                || secondQuantity < 100 && ratio <= 15
+                || secondQuantity < 50 && ratio <= 20
+                || secondQuantity < 25 && ratio <= 25
+                || secondQuantity < 10 && ratio <= 30
+            )) {
+                listingPrice = secondPrice;
+            }
+        }
+
+        // Native books use zero for no buy orders; do not turn that into the wallet minimum.
+        const buyPrice = Number(book?.amtMaxBuyOrder) > 0 ? beforeFees(book.amtMaxBuyOrder) : -2;
+        let calculated;
+        if (settings.algorithm === 3 && buyPrice !== -2) {
+            calculated = buyPrice;
+        } else if ((historyPrice < listingPrice || settings.algorithm !== 1) && settings.algorithm !== 4) {
+            calculated = listingPrice;
+        } else {
+            calculated = historyPrice;
+        }
+
+        const fallback = calculated === 0;
+        if (fallback) {
+            calculated = settings.maximum;
+        }
+
+        if (settings.algorithm !== 4 && buyPrice > calculated) {
+            calculated = buyPrice;
+        }
+
+        // Apply an optional offset before limits, preserving the no-data maximum-price fallback.
+        if (!fallback) {
+            calculated = adjustPrice(calculated);
+        }
+
+        return Math.min(Math.max(calculated, settings.minimum), settings.maximum);
+    }
+    //#endregion Market reference pricing
+
+    //#region Modern market
+    function initializeModernMarket() {
+        const currencyCodes = 'USD GBP EUR CHF RUB PLN BRL JPY NOK IDR MYR PHP SGD THB VND KRW TRY UAH MXN CAD AUD NZD CNY INR CLP PEN COP ZAR HKD TWD SAR AED SEK ARS ILS BYN KZT KWD QAR CRC UYU BGN HRK CZK DKK HUF RON'.split(' ');
+        const priceFormatters = new Map();
+        const seed = readMarketSeed();
+        const walletCurrency = seed.queries.find(q => q.queryKey[0] === 'CurrentUserWalletDetails')?.state.data?.currency_code || null;
+        const pendingModifyKey = 'see-market-pending-modify';
+        const appNames = new Map([[753, 'Steam Community Items']]);
+        const appRequests = new Map();
+        const appController = new AbortController();
+
+        let appQueue = Promise.resolve();
+        let legacyMonths;
+        let view;
+        let suppressedPath;
+        let scheduled;
+        let settingsBar;
+        let settingsButton;
+
+        function readMarketSeed() {
+            try {
+                const ssr = unsafeWindow.SSR || JSON.parse(document.getElementById('valve-ssr-data').textContent);
+                const data = typeof ssr.renderContext.queryData === 'string' ? JSON.parse(ssr.renderContext.queryData) : ssr.renderContext.queryData;
+                return Array.isArray(data?.queries) ? data : { queries: [] };
+            } catch {
+                return { queries: [] };
+            }
+        }
+
+        function gameTag(description) {
+            return description.tags?.find(tag => tag.category === 'Game');
+        }
+
+        function gameAppID(description) {
+            const appid = Number(description.appid);
+            const feeApp = Number(description.market_fee_app || gameTag(description)?.internal_name?.match(/^app_(\d+)$/)?.[1]);
+            return appid === 753 && Number.isSafeInteger(feeApp) && feeApp > 0 ? feeApp : appid;
+        }
+
+        function gameName(description, fallback = '') {
+            const appid = Number(description.appid);
+            const game = gameAppID(description);
+            const name = gameTag(description)?.localized_tag_name || appNames.get(game);
+
+            if (appid === 753 && game !== 753) {
+                // The fee app's name may not be resolved yet. Leave the cell blank
+                // instead of showing the generic "Steam Community Items" label.
+                return name ? `${name} (Steam Community Items)` : '';
+            }
+
+            return name || fallback || appNames.get(appid) || (Number.isSafeInteger(appid) && appid > 0 ? `App ${appid}` : '');
+        }
+
+        function requestAppNames(ids) {
+            const missing = ids.filter(id => !appNames.has(id) && !appRequests.has(id));
+
+            for (let start = 0; start < missing.length; start += 50) {
+                const batch = missing.slice(start, start + 50);
+                const request = appQueue.then(async () => {
+                    appController.signal.throwIfAborted();
+                    const context = marketLoaderData().find(data => data.storeBrowseContext)?.storeBrowseContext;
+                    const params = new URLSearchParams({ input_json: JSON.stringify({
+                        ids: batch.map(appid => ({ appid })),
+                        context: { language: 'english', country_code: context?.country_code || 'US' },
+                        data_request: {}
+                    }) });
+                    // This is Steam's public, CORS-enabled metadata API; no account token or cookies.
+                    const response = await fetch(`https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?${params}`, {
+                        credentials: 'omit', signal: AbortSignal.any([appController.signal, AbortSignal.timeout(30000)])
+                    });
+
+                    if (!response.ok) {
+                        return;
+                    }
+
+                    const data = await response.json();
+
+                    for (const app of data.response?.store_items || []) {
+                        const id = Number(app.appid);
+
+                        if (batch.includes(id) && app.success === 1 && typeof app.name === 'string' && app.name.trim()) {
+                            appNames.set(id, app.name.trim());
+                        }
+                    }
+                }).catch(() => {}); // Metadata failure must not disable orders, prices or history.
+                batch.forEach(id => appRequests.set(id, request));
+                appQueue = request;
+            }
+
+            return Promise.all(ids.map(id => appRequests.get(id)));
+        }
+
+        async function updateRowGames(rows, signal) {
+            if (signal.aborted) {
+                return false;
+            }
+
+            const ids = [...new Set(rows.filter(row => !gameTag(row.description)?.localized_tag_name).map(row => gameAppID(row.description)))]
+                .filter(id => Number.isSafeInteger(id) && id > 0 && !appNames.has(id));
+
+            if (ids.length) {
+                let abort;
+                await Promise.race([requestAppNames(ids), new Promise(resolve => {
+                    abort = () => resolve();
+                    signal.addEventListener('abort', abort, { once: true });
+                })]);
+                signal.removeEventListener('abort', abort);
+            }
+
+            if (signal.aborted) {
+                return false;
+            }
+
+            let changed = false;
+
+            for (const row of rows) {
+                const name = gameName(row.description, row.gameFallback);
+
+                if (row.game !== name) {
+                    row.game = name;
+                    changed = true;
+                }
+            }
+
+            return changed;
+        }
+
+        function element(tag, text, className) {
+            const node = document.createElement(tag);
+
+            if (text != null) {
+                node.textContent = text;
+            }
+
+            if (className) {
+                node.className = className;
+            }
+
+            return node;
+        }
+
+        function button(text, action, parent) {
+            const node = element('button', text);
+            node.type = 'button';
+            node.addEventListener('click', action);
+            parent?.append(node);
+            return node;
+        }
+
+        function money(value, currency = walletCurrency) {
+            if (!priceFormatters.has(currency)) {
+                priceFormatters.set(currency, marketPriceFormatter(currency));
+            }
+
+            return priceFormatters.get(currency)(value);
+        }
+
+        function numberFromPrice(text) {
+            const token = text.replace(/\([^)]*\)/g, '').match(/[\d][\d\s.,\u00a0]*/)?.[0].trim() || '0';
+            const decimal = token.match(/[.,](\d{1,2})$/);
+            const whole = (decimal ? token.slice(0, decimal.index) : token).replace(/\D/g, '');
+            return Number(whole) * 100 + Number((decimal?.[1] || '').padEnd(2, '0'));
+        }
+
+        function dateText(value) {
+            return value ? new Date(value).toLocaleString() : '—';
+        }
+
+        function itemURL(description) {
+            return `/market/listings/${Number(description.appid)}/${encodeURIComponent(description.market_bucket_group_id || description.market_hash_name || description.name || '')}`;
+        }
+
+        function itemImage(description, fallback = '') {
+            const source = description.icon_url
+                ? `https://community.steamstatic.com/economy/image/${description.icon_url}/64fx64f`
+                : fallback;
+
+            try {
+                const url = new URL(source);
+                return url.protocol === 'https:' && (url.hostname.endsWith('.steamstatic.com') || url.hostname.endsWith('.akamaihd.net')) ? url.href : '';
+            } catch {
+                return '';
+            }
+        }
+
+        function seedRows(kind) {
+            const pages = [];
+
+            for (const query of seed.queries) {
+                const key = query.queryKey;
+                const matches = kind === 'buyorders'
+                    ? key[0] === 'buy_orders' && key[1] === true || key[0] === 'buyorders' && key[1]?.bCountOnly === false
+                    : kind === 'history' ? key[0] === 'history'
+                        : key[0] === 'listings' && key[1]?.category === 'active' && key[1]?.bGetAllData === true;
+
+                if (!matches) {
+                    continue;
+                }
+
+                const data = query.state.data;
+
+                try {
+                    if (Array.isArray(data?.pages)) {
+                        let offset = 0;
+                        data.pages.forEach((batch, index) => {
+                            const start = data.pageParams?.[index]?.start ?? offset;
+                            const page = marketPage(batch, start, kind === 'buyorders' ? 'buy_orders' : kind === 'history' ? 'events' : 'listings', 'more');
+                            pages.push(page);
+                            offset = start + page.items.length;
+                        });
+                    } else if (Number.isSafeInteger(key[2]) && key[2] >= 0 && Number.isSafeInteger(key[3]) && key[3] > 0) {
+                        pages.push(marketPage(data, key[2] * key[3], kind === 'history' ? 'rgEvents' : kind === 'buyorders' ? 'rgBuyOrders' : 'rgListings'));
+                    }
+                } catch {
+                    // Ignore an unusable SSR snapshot and request the current page from Steam.
+                }
+            }
+
+            return pages.sort((a, b) => a.start - b.start || Number(b.paged) - Number(a.paged))
+                .filter((page, index, all) => index === 0 || page.start !== all[index - 1].start);
+        }
+
+        function marketPage(data, start, field, moreField = 'bMore') {
+            const paged = data != null && typeof data === 'object' && ('rgItems' in data || 'cTotal' in data);
+            const items = paged ? data.rgItems : data?.[field];
+            const total = paged ? Number(data.cTotal) : null;
+            const more = paged ? start + (items?.length || 0) < total : data?.[moreField];
+
+            if (!Number.isSafeInteger(start) || start < 0 || !Array.isArray(items) || typeof more !== 'boolean'
+                || paged && (data.eResult !== 1 || data.cTotal == null || data.cTotal === '' || !Number.isSafeInteger(total) || total < 0 || items.length > 0 && start + items.length > total)
+                || more && !items.length) {
+                throw new Error(field === 'events' || field === 'rgEvents'
+                    ? 'Steam did not return valid market history. Please check that you are signed in.'
+                    : 'Steam did not return valid listings. Please check that you are signed in.');
+            }
+
+            return { items, start, more, total, paged };
+        }
+
+        function buyQuantity(remaining, total = remaining) {
+            const quantity = Number(remaining);
+            const quantityTotal = Number(total);
+            const purchased = quantityTotal - quantity;
+            return { quantity, quantityTotal, quantityText: `${purchased.toLocaleString('en-US')}/${quantityTotal.toLocaleString('en-US')}` };
+        }
+
+        function modernRow(entry, kind, nativeOffset = null) {
+            const buy = kind === 'buyorders';
+            const data = buy ? entry.order : entry.listing;
+            const description = entry.description || {};
+            const currency = buy ? data.wallet_currency : data.currencyid;
+            const seller = Number(data.original_price_per_unit ?? data.price);
+            const price = buy ? Number(data.price) : seller + Number(data.steam_fee_per_unit ?? data.steam_fee ?? 0) + Number(data.publisher_fee_per_unit ?? data.publisher_fee ?? 0);
+
+            return {
+                id: String(buy ? data.buy_orderid : data.listingid),
+                nativeOffset,
+                name: description.market_name || description.name || data.hash_name,
+                type: description.type || '',
+                game: gameName(description),
+                description,
+                href: itemURL(description),
+                image: itemImage(description),
+                date: Number(data.time_created || 0) * 1000,
+                dateText: dateText(Number(data.time_created || 0) * 1000),
+                ...(buy ? buyQuantity(data.quantity_remaining, data.quantity) : { quantity: Number(data.asset?.amount || 1) }),
+                price,
+                priceText: money(price, currency),
+                seller,
+                pendingConfirmation: data.price_update_pending_confirmation === true || Number(data.price_update_pending_confirmation) === 1,
+                sellerText: buy ? '' : money(seller, currency),
+                typical: entry.recent_price == null ? null : Number(entry.recent_price),
+                typicalText: entry.recent_price == null ? '—' : money(entry.recent_price, entry.recent_price_currency),
+                currency
+            };
+        }
+
+        function parseLegacy(data, kind) {
+            // Parse only text and known attributes. Never execute Steam's hover JS or inject response HTML.
+            const parsed = new DOMParser().parseFromString(data.results_html || '', 'text/html');
+            const descriptions = new Map();
+            const hoverPattern = /CreateItemHoverFromContainer\(\s*g_rgAssets\s*,\s*'([^']+)_name'\s*,\s*(\d+)\s*,\s*'(\d+)'\s*,\s*'(\d+)'/g;
+
+            for (const match of (data.hovers || '').matchAll(hoverPattern)) {
+                descriptions.set(match[1], data.assets?.[match[2]]?.[match[3]]?.[match[4]] || {});
+            }
+
+            const enriched = new Map(seedRows(kind).flatMap(page => page.items).map(e => {
+                const row = modernRow(e, kind);
+                return [row.id, row];
+            }));
+            const selector = kind === 'buyorders' ? '[id^="mybuyorder_"].market_listing_row' : '[id^="mylisting_"].market_listing_row';
+
+            return Array.from(parsed.querySelectorAll(selector), node => {
+                const name = node.querySelector('.market_listing_item_name');
+                const link = node.querySelector('.market_listing_item_name_link');
+                const priceNode = node.querySelector('.market_listing_price')?.cloneNode(true);
+                priceNode?.querySelector('.market_listing_inline_buyorder_qty')?.remove();
+                const priceText = priceNode?.textContent.replace(/\s+/g, ' ').trim() || '—';
+                const id = node.id.replace(/^my(?:listing|buyorder)_/, '');
+                const known = enriched.get(id);
+                const description = descriptions.get(node.id) || descriptions.get(node.id.replace('mybuyorder_', 'mbuyorder_')) || {};
+                const dates = node.querySelectorAll('.market_listing_listed_date.can_combine');
+                const href = link?.getAttribute('href') || itemURL(description);
+                description.appid ||= Number(new URL(href, location.origin).pathname.split('/')[3]);
+                const gameFallback = node.querySelector('.market_listing_game_name')?.textContent.trim() || '';
+                const quantities = node.querySelector('.market_listing_buyorder_qty')?.textContent.trim().split('/').map(value => Number(value.replace(/\D/g, '')));
+                const quantity = quantities?.[0] ?? Number(description.amount || 1);
+                const row = {
+                    id,
+                    name: name?.textContent.trim() || '',
+                    type: description.type || node.querySelector('.market_listing_game_name')?.textContent.trim() || '',
+                    game: gameName(description, gameFallback),
+                    gameFallback,
+                    description,
+                    href,
+                    image: itemImage(description, node.querySelector('.market_listing_item_img')?.getAttribute('src')),
+                    date: legacyDate(dates[0]?.textContent || ''),
+                    dateText: dates[0]?.textContent.trim() || '—',
+                    ...(kind === 'buyorders' ? buyQuantity(quantities?.length === 2 ? quantities[1] - quantity : quantity, quantities?.[1] ?? known?.quantityTotal ?? quantity) : { quantity }),
+                    price: numberFromPrice(priceText),
+                    priceText: priceText.split('(')[0].trim(),
+                    sellerText: priceText.match(/\(([^)]+)\)/)?.[1] || '',
+                    typical: null,
+                    typicalText: '—',
+                    currency: walletCurrency
+                };
+
+                return known ? {
+                    ...row,
+                    description: known.description,
+                    image: known.image || row.image,
+                    game: known.game,
+                    date: known.date,
+                    dateText: known.dateText,
+                    typical: known.typical,
+                    typicalText: known.typicalText,
+                    currency: known.currency,
+                    seller: numberFromPrice(row.sellerText)
+                } : row;
+            });
+        }
+
+        function legacyDate(text) {
+            // The compatibility endpoint omits the year. Prefer exact SSR timestamps when available.
+            const now = new Date();
+            const day = Number(text.match(/\d+/)?.[0]);
+            const normalize = value => value.normalize('NFKC').toLowerCase().replace(/\./g, '');
+
+            legacyMonths ??= Array.from({ length: 12 }, (_, i) => {
+                const date = new Date(2020, i, 1);
+                const standalone = new Intl.DateTimeFormat('en-US', { month: 'short' }).format(date);
+                const withDay = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' }).formatToParts(date).find(part => part.type === 'month')?.value;
+                return [standalone, withDay].filter(Boolean).flatMap(label => [normalize(label), normalize(label).slice(0, 3)]);
+            });
+            const month = legacyMonths.findIndex(labels => labels.some(label => normalize(text).includes(label)));
+
+            if (month < 0 || !day) {
+                return 0;
+            }
+
+            const date = new Date(now.getFullYear(), month, day);
+
+            if (date > now) {
+                date.setFullYear(date.getFullYear() - 1);
+            }
+
+            return date.getTime();
+        }
+
+        async function jsonRequest(url, state, options = {}) {
+            const response = await fetch(url, {
+                credentials: 'same-origin',
+                ...options,
+                signal: AbortSignal.any([state.controller.signal, ...(options.signal ? [options.signal] : []), AbortSignal.timeout(30000)])
+            });
+
+            if (!response.ok) {
+                const error = new Error(response.status === 429 ? 'Too many Steam requests. Please try again later (429).' : `Steam request failed (${response.status}).`);
+                error.status = response.status;
+                throw error;
+            }
+
+            try {
+                return await response.json();
+            } catch {
+                throw new Error('Steam returned a non-JSON response. Please check that you are still signed in.');
+            }
+        }
+
+        async function queryAction(name, args, state, signal) {
+            const params = new URLSearchParams({ q: name, qp: JSON.stringify(args) });
+            const result = await jsonRequest(`/market/actions?${params}`, state, { headers: { 'x-valve-request-type': 'queryAction' }, signal });
+
+            if (result.data?.eResult !== 1) {
+                throw new Error(`Steam ${name} failed (${result.data?.eResult ?? 'no data'}).`);
+            }
+
+            return result.data;
+        }
+
+        async function loadOrders(state, fresh = false) {
+            const group = state.homeGroup;
+
+            try {
+                await loadOrdersInternal(state, fresh);
+            } finally {
+                if (group?.active) {
+                    group.pending.delete(state.kind);
+
+                    if (!group.pending.size) {
+                        await finishHomeGroup(group);
+                    }
+                }
+            }
+        }
+
+        async function loadOrdersInternal(state, fresh = false) {
+            state.priceRun?.controller.abort();
+            state.priceRun = null;
+
+            if (fresh) {
+                const cache = state.pricingCache;
+                const queue = cache?.queue;
+                cache?.controller.abort();
+                state.pricingCache = null;
+
+                if (queue) {
+                    await queue;
+                }
+            }
+
+            state.rows = [];
+            state.loadSucceeded = false;
+            state.progressNotice = '';
+            state.loading = true;
+            state.notice = '';
+
+            if (!state.homeGroup?.active) {
+                renderOrders(state);
+            }
+
+            state.status.textContent = 'Loading items…';
+
+            try {
+                const pages = fresh ? [] : seedRows(state.kind);
+                const rows = new Map(pages.flatMap(page => page.items.map((entry, index) => {
+                    const row = modernRow(entry, state.kind, page.start + index);
+                    return [row.id, row];
+                })));
+                const publish = () => {
+                    if (!state.controller.signal.aborted) {
+                        state.rows = Array.from(rows.values()).filter(row => !state.item || matchesItem(row, state.item));
+
+                        updateRowGames(state.rows, state.controller.signal).catch(() => {});
+                        state.count.textContent = `Showing ${state.rows.length} / ${state.rows.length} items · ${state.selected.size} selected`;
+                        state.status.textContent = `Loading items… ${state.rows.length} loaded.`;
+                    }
+                };
+
+                publish();
+                let more = true;
+                let offset = 0;
+                let paged = pages.some(page => page.paged);
+
+                try {
+                    while (more) {
+                        const buy = state.kind === 'buyorders';
+                        // Use aligned 50-row pages for complete lists; home previews may be smaller.
+                        const count = paged || offset === 0 ? 50 : 25;
+                        // Home previews contain 5/10/15 rows, not a complete API page.
+                        // Publish them immediately, but refetch page zero before advancing by 50.
+                        const cached = pages.find(page => page.start === offset && (!page.paged || !page.more || page.items.length >= count));
+                        const batch = cached || marketPage(await queryAction(buy ? 'QueryMyBuyOrders' : 'QueryMyListings', [offset, count, buy ? true : { bGetAllData: true, category: 'active' }], state), offset, buy ? 'rgBuyOrders' : 'rgListings');
+
+                        if (state.controller.signal.aborted) {
+                            return;
+                        }
+
+                        const entries = batch.items;
+                        paged ||= batch.paged;
+                        const previousSize = rows.size;
+                        entries.forEach((entry, index) => {
+                            const row = modernRow(entry, state.kind, offset + index);
+                            rows.set(row.id, row);
+                        });
+                        more = batch.more;
+
+                        if (!cached && more && rows.size === previousSize) {
+                            throw new Error('Steam returned a duplicate or empty page. Please refresh and try again.');
+                        }
+
+                        offset += entries.length;
+                        publish();
+
+                        if (more && !cached) {
+                            await pause(1000, state.controller.signal);
+                        }
+                    }
+                } catch (error) {
+                    if (state.controller.signal.aborted) {
+                        throw error;
+                    }
+
+                    const loaded = new Map(rows);
+                    rows.clear();
+                    offset = 0;
+
+                    do {
+                        const data = await jsonRequest(`/market/mylistings?start=${offset}&count=100`, state);
+
+                        if (state.controller.signal.aborted) {
+                            return;
+                        }
+
+                        if (!data.success) {
+                            throw new Error('Steam did not return valid listings. Please check that you are signed in.');
+                        }
+
+                        const batch = parseLegacy(data, state.kind);
+                        const before = rows.size;
+                        batch.forEach(row => {
+                            const known = loaded.get(row.id);
+                            rows.set(row.id, known ? {
+                                ...row,
+                                description: known.description,
+                                image: known.image || row.image,
+                                game: known.game,
+                                date: known.date,
+                                dateText: known.dateText,
+                                typical: known.typical,
+                                typicalText: known.typicalText,
+                                currency: known.currency
+                            } : row);
+                        });
+                        publish();
+
+                        // The legacy endpoint includes ALL buy orders on every sell-listing page.
+                        if (state.kind === 'buyorders') {
+                            break;
+                        }
+
+                        offset += batch.length;
+                        more = offset < Number(data.total_count);
+
+                        if (more && rows.size === before) {
+                            throw new Error('Steam could not return the next batch of listings. Please refresh and try again.');
+                        }
+
+                        if (more) {
+                            await pause(1000);
+                        }
+                    } while (more);
+
+                    state.notice = 'Using the Steam compatibility endpoint. Unavailable typical prices are shown as —.';
+                }
+
+                if (state.controller.signal.aborted) {
+                    return;
+                }
+
+                state.rows = Array.from(rows.values()).filter(row => !state.item || matchesItem(row, state.item));
+
+                await updateRowGames(state.rows, state.controller.signal);
+
+                if (state.controller.signal.aborted) {
+                    return;
+                }
+
+                const available = new Set(state.rows.map(row => row.id));
+                state.selected = new Set([...state.selected].filter(id => available.has(id)));
+                state.loadSucceeded = true;
+                state.loading = false;
+
+                if (!state.homeGroup?.active) {
+                    renderOrders(state);
+                    checkListingPrices(state);
+                    resumeMarketModify(state);
+                }
+            } catch (error) {
+                showError(state, error, () => loadOrders(state, true));
+            }
+        }
+
+        function pause(ms, signal) {
+            return new Promise((resolve, reject) => {
+                if (signal?.aborted) {
+                    reject(signal.reason);
+                    return;
+                }
+
+                const done = () => {
+                    signal?.removeEventListener('abort', abort);
+                    resolve();
+                };
+                const timer = setTimeout(done, ms);
+                const abort = () => {
+                    clearTimeout(timer);
+                    reject(signal.reason);
+                };
+                signal?.addEventListener('abort', abort, { once: true });
+            });
+        }
+
+        function searchText(row) {
+            return [row.name, row.game, row.type, row.description.market_hash_name,
+                ...(row.description.tags || []).map(tag => tag.internal_name),
+                ...(row.description.descriptions || []).map(d => d.value),
+                row.dateText, row.quantity, row.quantityText, row.priceText, (row.price / 100).toFixed(2), row.sellerText, row.typicalText,
+                row.typical == null ? '' : (row.typical / 100).toFixed(2)].join(' ').normalize('NFKC').toLowerCase();
+        }
+
+        function matches(state) {
+            const terms = state.search.value.normalize('NFKC').toLowerCase().trim().split(/\s+/).filter(Boolean);
+            return state.rows.filter(row => terms.every(term => searchText(row).includes(term)));
+        }
+
+        function labeledCell(text, label) {
+            const cell = element('td', text);
+            cell.dataset.label = label;
+            return cell;
+        }
+
+        function rowDetails(row) {
+            return [...new Set([row.game, row.type].filter(Boolean))].join(' · ');
+        }
+
+        function compareRowText(a, b) {
+            return String(a).localeCompare(String(b), 'en-US', { numeric: true });
+        }
+
+        function sortedRows(state, rows = matches(state)) {
+            const sorted = [...rows];
+
+            if (!state.sort) {
+                return sorted;
+            }
+
+            const { key, direction } = state.sort;
+            sorted.sort((a, b) => {
+                if (key === 'name') {
+                    const gameComparison = compareRowText(rowDetails(a), rowDetails(b));
+                    const nameComparison = compareRowText(a.name || '', b.name || '');
+                    return direction * (gameComparison || nameComparison);
+                }
+
+                if (a[key] == null || b[key] == null) {
+                    return a[key] == null ? (b[key] == null ? 0 : 1) : -1;
+                }
+
+                return direction * (typeof a[key] === 'number' ? a[key] - b[key] : compareRowText(a[key], b[key]));
+            });
+
+            return sorted;
+        }
+
+        function renderOrders(state) {
+            const rows = sortedRows(state);
+            const buy = state.kind === 'buyorders';
+            const { columns } = state;
+
+            state.body.replaceChildren();
+            state.priceCells = new Map();
+
+            for (const row of rows) {
+                const tr = element('tr');
+                tr.dataset.id = row.id;
+                const background = row.description.background_color;
+
+                if (/^[0-9a-f]{6}$/i.test(background)) {
+                    tr.style.setProperty('--see-item-color', `#${background}`);
+                }
+
+                const td = element('td');
+                const checkbox = element('input');
+                checkbox.type = 'checkbox';
+                checkbox.checked = state.selected.has(row.id);
+                checkbox.disabled = state.busy;
+                checkbox.setAttribute('aria-label', `Select ${row.name}`);
+                checkbox.addEventListener('click', event => {
+                    // Shift+click selects the whole range from the last clicked row, like the inventory.
+                    if (event.shiftKey && state.lastClickedRow) {
+                        const visible = sortedRows(state);
+                        const from = visible.indexOf(state.lastClickedRow);
+                        const to = visible.indexOf(row);
+
+                        if (from > -1 && to > -1) {
+                            const [start, end] = from <= to ? [from, to] : [to, from];
+                            visible.slice(start, end + 1).forEach(item => state.selected.add(item.id));
+                            state.lastClickedRow = null;
+                            renderOrders(state);
+                            return;
+                        }
+                    }
+
+                    if (checkbox.checked) {
+                        state.selected.add(row.id);
+                    } else {
+                        state.selected.delete(row.id);
+                    }
+
+                    if (checkbox.checked) {
+                        state.lastClickedRow = row;
+                    }
+
+                    updateSelection(state);
+                });
+                td.append(checkbox);
+                tr.append(td, itemCell(row));
+                tr.append(buy ? labeledCell(row.quantityText, columns.quantity) : labeledCell(row.dateText, columns.date));
+                const price = labeledCell(row.priceText, columns.price);
+
+                if (!buy) {
+                    price.className = 'see-ask';
+
+                    if (priceColorsEnabled()) {
+                        renderPriceRating(row, price, state);
+                        state.priceCells.set(row, price);
+                    }
+                }
+
+                if (row.sellerText) {
+                    price.append(element('small', `(${row.sellerText})`));
+                }
+
+                tr.append(price, labeledCell(row.typicalText, columns.typical));
+                const actions = element('td');
+                const action = button('', () => buy ? removeOrders(state, [row]) : modifyOrder(state, row), actions);
+                action.className = buy ? 'see-row-action see-cancel' : 'see-row-action see-modify';
+                action.title = buy ? 'Cancel' : 'Modify';
+                action.setAttribute('aria-label', action.title);
+                action.disabled = state.busy || state.loading;
+                tr.append(actions);
+                state.body.append(tr);
+            }
+
+            if (!rows.length) {
+                const cell = element('td', state.loading ? 'Loading…' : 'No matching items.');
+                cell.colSpan = 6;
+                const tr = element('tr');
+                tr.append(cell);
+                state.body.append(tr);
+            }
+
+            state.count.textContent = `Showing ${rows.length} / ${state.rows.length} items · ${state.selected.size} selected`;
+            state.status.textContent = state.loading ? `Loading items… ${state.rows.length} loaded.` : state.notice || '';
+            updateSelection(state);
+        }
+
+        function itemCell(row) {
+            const td = element('td', null, 'see-item');
+            const content = element('div', null, 'see-item-content');
+
+            if (row.image) {
+                const image = element('img', null, 'see-item-image');
+                image.src = row.image;
+                image.alt = '';
+                image.width = 44;
+                image.height = 44;
+                image.loading = 'lazy';
+                image.decoding = 'async';
+                image.addEventListener('error', () => image.remove(), { once: true });
+                content.append(image);
+            }
+
+            const text = element('div', null, 'see-item-text');
+            const link = element('a', row.name);
+            const url = new URL(row.href, location.origin);
+
+            if (url.origin === location.origin && url.pathname.startsWith('/market/listings/')) {
+                link.href = url.href;
+            }
+
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
+            const color = row.description.name_color;
+
+            if (/^[0-9a-f]{6}$/i.test(color)) {
+                link.style.color = `#${color}`;
+            }
+
+            const details = element('small', rowDetails(row));
+            details.title = details.textContent;
+            text.append(link, details);
+            content.append(text);
+            td.append(content);
+            return td;
+        }
+
+        function updateSelection(state) {
+            settingsButton.disabled = orderStates().some(orders => orders.busy);
+            const rows = matches(state);
+            const count = rows.filter(row => state.selected.has(row.id)).length;
+            state.all.checked = rows.length > 0 && count === rows.length;
+            state.all.indeterminate = count > 0 && count < rows.length;
+            state.all.disabled = state.busy || !rows.length;
+            state.remove.disabled = state.loading || state.busy || !state.selected.size;
+            state.refresh.disabled = state.loading || state.busy;
+
+            if (state.reprice) {
+                state.reprice.disabled = state.loading || state.busy || !state.selected.size;
+                state.selectOverpriced.disabled = state.busy || !rows.some(row => priceRating(row) === 'overpriced');
+                state.pricingStatus.replaceChildren();
+
+                if (Array.isArray(state.progressNotice)) {
+                    for (const part of state.progressNotice) {
+                        const span = element('span', part.text);
+
+                        if (part.rating) {
+                            span.dataset.seePriceRating = part.rating;
+                        }
+
+                        state.pricingStatus.append(span);
+                    }
+                } else {
+                    state.pricingStatus.textContent = state.progressNotice || '';
+                }
+            }
+
+            state.count.textContent = `Showing ${rows.length} / ${state.rows.length} items · ${state.selected.size} selected`;
+            renderTotals(state, rows);
+        }
+
+        function pricingSetting(name, fallback) {
+            try {
+                const stored = getSettingWithDefault(name);
+                const value = stored == null || stored === '' ? fallback : Number(stored);
+                return Number.isFinite(value) ? value : fallback;
+            } catch {
+                return fallback;
+            }
+        }
+
+        function priceColorsEnabled() {
+            return pricingSetting('SETTING_MARKET_PRICE_COLORS', 1) === 1;
+        }
+
+        function priceIdentity(row) {
+            const parts = new URL(row.href, location.origin).pathname.split('/');
+            const appid = Number(row.description.appid || parts[3]);
+            const describedName = row.description.market_hash_name || row.description.market_bucket_id;
+            const name = describedName || decodeURIComponent(parts[4] || '');
+            const currency = Number(row.currency) >= 2000 ? Number(row.currency) - 2000 : Number(row.currency);
+            return { appid, name: !describedName && isGroupName(name) ? null : name, currency, key: JSON.stringify([appid, name, currency]) };
+        }
+
+        function isGroupName(name) {
+            return /^G[0-9a-f]+$/i.test(name || '');
+        }
+
+        function isCommodityListing(row, state) {
+            return ![false, 0, '0'].includes(row.description.commodity) && state?.item?.commodity !== false;
+        }
+
+        function listingLimits(row, fees, wallet) {
+            const item = { ...row.description, type: row.description.type || row.type };
+            const category = getIsTradingCard(item) ? getIsFoilTradingCard(item) ? 'FOIL' : 'NORMAL' : 'MISC';
+            const minimum = Math.round(pricingSetting(`SETTING_MIN_${category}_PRICE`, settingDefaults[`SETTING_MIN_${category}_PRICE`]) * 100);
+            const maximum = Math.round(pricingSetting(`SETTING_MAX_${category}_PRICE`, settingDefaults[`SETTING_MAX_${category}_PRICE`]) * 100);
+
+            if (minimum < 0 || maximum < minimum) {
+                return null;
+            }
+
+            let low = quoteAtAsk(minimum, fees, wallet);
+
+            if (!low || low.price < minimum) {
+                low = listingQuote(low ? low.seller + Number(wallet.wallet_currency_increment) : 1, fees, wallet);
+            }
+
+            const high = quoteAtAsk(maximum, fees, wallet);
+            return high && low.price <= high.price ? { minimum: low.seller, maximum: high.seller } : null;
+        }
+
+        function calculatedListingQuote(row, snapshot, applyOffset = false) {
+            const { wallet, fees, history, book, algorithm } = snapshot;
+            const limits = listingLimits(row, fees, wallet);
+            const offset = applyOffset ? Math.round(pricingSetting('SETTING_PRICE_OFFSET', 0) * 100) : 0;
+
+            if (!limits || !Number.isSafeInteger(offset)) {
+                return null;
+            }
+
+            const beforeFees = price => quoteAtAsk(Math.round(Number(price)), fees, wallet)?.seller ?? 1;
+            const seller = calculateMarketReference(history, book, {
+                algorithm,
+                hours: pricingSetting('SETTING_PRICE_HISTORY_HOURS', 12),
+                ignoreLowest: pricingSetting('SETTING_PRICE_IGNORE_LOWEST_Q', 1) === 1,
+                ...limits
+            }, beforeFees, Date.now(), seller => {
+                if (!offset) {
+                    return seller;
+                }
+
+                // The offset is in buyer-paid currency units, not seller proceeds.
+                const ask = Math.min(listingQuote(seller, fees, wallet).price + offset, listingQuote(limits.maximum, fees, wallet).price);
+                return ask > 0 ? quoteAtAsk(ask, fees, wallet)?.seller ?? 0 : 0;
+            });
+            return listingQuote(seller, fees, wallet);
+        }
+
+        function marketStorageKey(key) {
+            return `market_price_${key}`;
+        }
+
+        async function clearMarketPricingCaches() {
+            const states = [view, ...(view?.ownStates || [])].filter(Boolean);
+            const caches = states.map(state => state.pricingCache).filter(Boolean);
+            const queues = caches.map(cache => cache.queue);
+
+            for (const state of states) {
+                state.priceRun?.controller.abort();
+                state.priceRun = null;
+                state.pricingCache?.controller.abort();
+                state.pricingCache = null;
+            }
+
+            // Wait for aborted requests before clearing so they cannot repopulate the cache.
+            await Promise.all(queues);
+
+            try {
+                await storageSession.clear();
+            } catch (error) {
+                logConsole(`Failed to clear cached market prices: ${error}`);
+            }
+        }
+
+        function cachedPricingData(state, key, load) {
+            const cache = state.pricingCache ||= { controller: new AbortController(), values: new Map(), queue: Promise.resolve(), requested: false };
+            const storageKey = marketStorageKey(key);
+
+            if (!cache.values.has(key)) {
+                const signal = AbortSignal.any([state.controller.signal, cache.controller.signal]);
+                const promise = cache.queue.then(async () => {
+                    signal.throwIfAborted();
+
+                    try {
+                        const cached = await storageSession.getItem(storageKey);
+
+                        if (cached && Number.isFinite(cached.checkedAt) && cached.value !== undefined) {
+                            signal.throwIfAborted();
+                            return cached;
+                        }
+                    } catch {
+                        // Session storage is optional; fetch from Steam if it is unavailable.
+                    }
+
+                    signal.throwIfAborted();
+
+                    if (cache.requested) {
+                        await pause(1000, signal);
+                    }
+
+                    cache.requested = true;
+                    const value = await load(signal);
+                    signal.throwIfAborted();
+                    const result = { value, checkedAt: Date.now() };
+
+                    try {
+                        await storageSession.setItem(storageKey, result);
+                    } catch {
+                        // Pricing still works when session storage is unavailable.
+                    }
+
+                    signal.throwIfAborted();
+                    return result;
+                });
+                // Keep failures until an explicit refresh, avoiding retries per duplicate/app.
+                cache.values.set(key, promise);
+                cache.queue = promise.catch(() => {});
+            }
+
+            return cache.values.get(key);
+        }
+
+        async function pricingSnapshot(state, identity) {
+            const { appid, name, currency, key } = identity;
+            const algorithm = pricingSetting('SETTING_PRICE_ALGORITHM', 1);
+            const wallet = (await cachedPricingData(state, 'wallet', signal => loadPricingWallet(state, signal))).value;
+
+            if (Number(wallet.wallet_currency) !== currency) {
+                throw new Error('Order book currency does not match the listing.');
+            }
+
+            const fees = (await cachedPricingData(state, `fees:${appid}:${currency}`, signal => loadFeeRules(state, appid, currency, signal))).value;
+            const timestamps = [];
+            let book = null;
+
+            if (algorithm !== 4) {
+                const result = await cachedPricingData(state, `book:${key}`, signal => loadOrderBook(state, appid, name, signal));
+
+                if (Number(result.value.eCurrency) !== currency) {
+                    throw new Error('Order book currency does not match the listing.');
+                }
+
+                book = result.value;
+                timestamps.push(result.checkedAt);
+            }
+
+            let history = [];
+
+            if (algorithm === 1 || algorithm === 4) {
+                const params = new URLSearchParams({ appid, market_hash_name: name });
+                const result = await cachedPricingData(state, `history:${key}`, signal => jsonRequest(`/market/pricehistory/?${params}`, state, { signal }));
+                const response = result.value;
+
+                if (!response.success || !Array.isArray(response.prices)) {
+                    throw new Error('Steam price history is unavailable.');
+                }
+
+                history = response.prices.map(([date, price, count]) => [date, Number(price) * 100, Number.parseInt(count, 10)]);
+
+                if (history.some(([date, price, count]) => !Number.isFinite(new Date(date).getTime()) || !Number.isFinite(price) || !Number.isFinite(count) || price < 0 || count < 0)) {
+                    throw new Error('Steam price history is unavailable.');
+                }
+
+                timestamps.push(result.checkedAt);
+            }
+
+            return { wallet, fees, book, history, algorithm, checkedAt: Math.min(...timestamps) };
+        }
+
+        function priceRating(row) {
+            if (row.priceCheckError) {
+                return 'unavailable';
+            }
+
+            if (row.priceCheckSkipped) {
+                return 'skipped';
+            }
+
+            return row.referencePrice == null ? 'unchecked' : row.price > row.referencePrice ? 'overpriced' : row.price < row.referencePrice ? 'underpriced' : 'fair';
+        }
+
+        function priceRatingLabel(row) {
+            return { overpriced: 'Overpriced', underpriced: 'Underpriced', fair: 'Fair price', unchecked: 'Price not checked', skipped: 'Price skipped' }[priceRating(row)];
+        }
+
+        function renderPriceRating(row, cell, state) {
+            const rating = priceRating(row);
+            cell.dataset.seePriceRating = rating;
+            cell.title = row.priceCheckError ? `Price unavailable: ${row.priceCheckError}`
+                : row.priceCheckSkipped ? 'Price skipped.'
+                    : row.referencePrice == null ? 'Price not checked'
+                        : `Calculated price: ${money(row.referencePrice, row.currency)} · ${priceRatingLabel(row)}`;
+
+            if (row.referencePrice != null && !row.priceCheckError && !isCommodityListing(row, state)) {
+                cell.title += ' Market reference for this item type; instance attributes may affect value.';
+            }
+        }
+
+        async function loadPricingWallet(state, signal) {
+            const params = new URLSearchParams({ q: 'QueryUserBillingInfo', qp: '[]' });
+            const billing = (await jsonRequest(`/market/actions?${params}`, state, { headers: { 'x-valve-request-type': 'queryAction' }, signal })).data;
+            const wallet = billing?.success ? billing.wallet_info : null;
+
+            if (!wallet || !Number.isSafeInteger(Number(wallet.wallet_market_minimum)) || Number(wallet.wallet_market_minimum) < 1 || !Number.isSafeInteger(Number(wallet.wallet_currency_increment)) || Number(wallet.wallet_currency_increment) < 1) {
+                throw new Error('Steam wallet rounding rules are unavailable.');
+            }
+
+            return wallet;
+        }
+
+        async function loadFeeRules(state, appid, currency, signal) {
+            const params = new URLSearchParams({ q: 'QueryFeeStructure', qp: JSON.stringify([appid, currency]) });
+            const fees = (await jsonRequest(`/market/actions?${params}`, state, { headers: { 'x-valve-request-type': 'queryAction' }, signal })).data;
+
+            if (![fees?.steam_fee, fees?.publisher_fee].every(fee => fee && Number.isFinite(Number(fee.fee_rate ?? 0)) && Number(fee.fee_rate ?? 0) >= 0 && (fee.fee_cap == null || Number.isFinite(Number(fee.fee_cap))))) {
+                throw new Error('Steam fee rules are unavailable.');
+            }
+
+            return fees;
+        }
+
+        async function checkListingPrices(state) {
+            if (state.kind === 'buyorders' || state.controller.signal.aborted || !priceColorsEnabled() || !state.rows.length) {
+                return;
+            }
+
+            state.priceRun?.controller.abort();
+            const run = { controller: new AbortController() };
+            state.priceRun = run;
+            const signal = AbortSignal.any([state.controller.signal, run.controller.signal]);
+            const groups = new Map();
+            const dirty = new Set();
+            const checked = new Set();
+
+            let completed = 0;
+            let failed = 0;
+
+            const unavailable = (row, message) => {
+                delete row.referencePrice;
+                row.priceCheckError = message;
+                dirty.add(row);
+            };
+            const publish = () => {
+                if (!signal.aborted && state.priceRun === run && !state.busy) {
+                    // Keep checkbox focus and scroll position while background checks finish.
+                    for (const row of dirty) {
+                        const cell = state.priceCells.get(row);
+
+                        if (cell) {
+                            renderPriceRating(row, cell, state);
+                        }
+                    }
+
+                    dirty.clear();
+                    updateSelection(state);
+                }
+            };
+
+            try {
+                const gamesChanged = await updateRowGames(state.rows, signal);
+                signal.throwIfAborted();
+
+                if (gamesChanged && !state.loading) {
+                    renderOrders(state);
+                }
+
+                const minCheckPrice = Math.round(pricingSetting('SETTING_PRICE_MIN_CHECK_PRICE', 0) * 100);
+
+                for (const row of sortedRows(state, state.rows)) {
+                    delete row.priceCheckError;
+                    delete row.priceCheckSkipped;
+                    dirty.add(row);
+
+                    // row.price is the buyer-paid asking price including fees, matching
+                    // the legacy "don't list below" check which also uses the buyer price.
+                    if (row.price <= minCheckPrice) {
+                        row.priceCheckSkipped = true;
+                        continue;
+                    }
+
+                    // Non-commodity items also expose aggregate prices by exact item name.
+                    // The commodity flag controls the listing UI, not price-query support.
+                    const { appid, name, currency, key } = priceIdentity(row);
+
+                    if (!appid || !name || !currency) {
+                        unavailable(row, 'Item identity or currency is missing.');
+                        failed++;
+                        continue;
+                    }
+
+                    if (!groups.has(key)) {
+                        groups.set(key, { appid, name, currency, key, rows: [] });
+                    }
+
+                    groups.get(key).rows.push(row);
+                }
+
+                if (!groups.size) {
+                    state.progressNotice = 'Some prices could not be checked.';
+                    publish();
+                    return;
+                }
+
+                await cachedPricingData(state, 'wallet', signal => loadPricingWallet(state, signal));
+
+                for (const group of groups.values()) {
+                    signal.throwIfAborted();
+
+                    while (state.busy) {
+                        await pause(1000, signal);
+                    }
+
+                    state.progressNotice = `Checking prices: ${completed} / ${groups.size}`;
+                    publish();
+
+                    try {
+                        const snapshot = await pricingSnapshot(state, group);
+                        signal.throwIfAborted();
+
+                        for (const row of group.rows) {
+                            const quote = calculatedListingQuote(row, snapshot);
+
+                            if (!quote) {
+                                throw new Error('No valid price within configured limits; skipped');
+                            }
+
+                            signal.throwIfAborted();
+
+                            if (state.priceRun !== run) {
+                                return;
+                            }
+
+                            row.referencePrice = quote.price;
+                            checked.add(row);
+                            dirty.add(row);
+                        }
+                    } catch (error) {
+                        if (signal.aborted) {
+                            throw error;
+                        }
+
+                        group.rows.forEach(row => unavailable(row, error.message));
+
+                        if ([401, 403, 429].includes(error.status)) {
+                            throw error;
+                        }
+
+                        failed += group.rows.length;
+                    }
+
+                    completed++;
+                    publish();
+                }
+
+                if (failed) {
+                    state.progressNotice = 'Some prices could not be checked.';
+                } else {
+                    const counts = { overpriced: 0, underpriced: 0, fair: 0, skipped: 0 };
+
+                    for (const row of state.rows) {
+                        const rating = priceRating(row);
+
+                        if (rating in counts) {
+                            counts[rating]++;
+                        }
+                    }
+
+                    state.progressNotice = [
+                        { text: 'Prices checked: ' },
+                        { text: `${counts.overpriced} overpriced`, rating: 'overpriced' },
+                        { text: ', ' },
+                        { text: `${counts.underpriced} underpriced`, rating: 'underpriced' },
+                        { text: ', ' },
+                        { text: `${counts.fair} fair`, rating: 'fair' },
+                        { text: ', ' },
+                        { text: `${counts.skipped} skipped`, rating: 'skipped' },
+                    ];
+                }
+            } catch (error) {
+                if (!signal.aborted) {
+                    state.rows.filter(row => !checked.has(row) && !row.priceCheckError && !row.priceCheckSkipped)
+                        .forEach(row => unavailable(row, `Not checked because the price check stopped: ${error.message}`));
+                    state.progressNotice = `Price check stopped: ${error.message} Refresh to retry.`;
+                }
+            } finally {
+                run.done = true;
+                publish();
+            }
+        }
+
+        function renderTotals(state, visible) {
+            const total = rows => {
+                const groups = new Map();
+
+                for (const row of rows) {
+                    const currency = row.currency == null ? null : Number(row.currency) >= 2000 ? Number(row.currency) - 2000 : Number(row.currency);
+                    const value = groups.get(currency) || { buyer: 0, seller: 0, missing: false };
+                    value.buyer += row.price * row.quantity;
+                    const seller = row.seller ?? (row.sellerText ? numberFromPrice(row.sellerText) : null);
+                    value.seller += (seller || 0) * row.quantity;
+                    value.missing ||= seller == null;
+                    groups.set(currency, value);
+                }
+
+                return [...groups].map(([currency, value]) => state.kind === 'buyorders'
+                    ? money(value.buyer, currency)
+                    : `${money(value.buyer, currency)} buyer pays / ${value.missing ? 'unavailable' : money(value.seller, currency)} you receive`).join(' · ') || '—';
+            };
+            state.totals.replaceChildren(element('div', `${state.kind === 'buyorders' ? 'Buy order commitment' : 'Sell listing total'}${state.loading ? ' (loaded so far)' : ''}: ${total(state.rows)}`));
+
+            if (visible.length !== state.rows.length) {
+                state.totals.append(element('div', `Filtered: ${total(visible)}`));
+            }
+
+            if (state.selected.size) {
+                state.totals.append(element('div', `Selected: ${total(state.rows.filter(row => state.selected.has(row.id)))}`));
+            }
+        }
+
+        async function cancelOrder(state, row) {
+            // Match Steam's native actions; an authenticated page need not expose a sessionid cookie.
+            const result = await jsonRequest('/market/actions', state, {
+                method: 'POST',
+                headers: { 'x-valve-request-type': 'mutationAction', 'Content-Type': 'application/json; charset=utf-8' },
+                body: JSON.stringify({ m: state.kind === 'buyorders' ? 'CancelBuyOrder' : 'CancelSellListing', mp: [row.id] })
+            });
+
+            if (result?.data !== 1) {
+                throw new Error(`Steam did not confirm cancellation (${result?.data ?? 'no result'}).`);
+            }
+        }
+
+        async function removeOrders(state, rows) {
+            if (state.loading || state.busy || !rows.length) {
+                return;
+            }
+
+            state.priceRun?.controller.abort();
+            state.progressNotice = '';
+            state.busy = true;
+            renderOrders(state);
+            let completed = 0;
+
+            try {
+                for (const row of rows) {
+                    if (state.controller.signal.aborted) {
+                        return;
+                    }
+
+                    await cancelOrder(state, row);
+                    completed++;
+                    state.rows = state.rows.filter(r => r.id !== row.id);
+                    state.selected.delete(row.id);
+                    renderOrders(state);
+
+                    if (completed < rows.length) {
+                        await pause(1000);
+                    }
+                }
+
+                state.notice = `Successfully cancelled ${completed} items.`;
+            } catch (error) {
+                // A failed/ambiguous POST is never retried automatically.
+                state.notice = `Cancelled ${completed} items; operation stopped: ${error.message} Refresh to verify the results before trying again.`;
+            } finally {
+                state.busy = false;
+
+                if (!state.controller.signal.aborted) {
+                    renderOrders(state);
+                }
+            }
+        }
+
+        async function updateListingPrice(state, row, cents) {
+            const currency = Number(row.currency) < 2000 ? Number(row.currency) + 2000 : Number(row.currency);
+            const result = await jsonRequest('/market/actions', state, {
+                method: 'POST',
+                headers: { 'x-valve-request-type': 'mutationAction', 'Content-Type': 'application/json; charset=utf-8' },
+                body: JSON.stringify({ m: 'UpdateSellListingPrice', mp: [row.id, cents, currency] })
+            });
+            const data = result.data;
+
+            if (data?.eResult !== 1 || data.eUpdateResult !== 1) {
+                throw new Error(`Steam did not confirm the price change (${data?.eUpdateResult ?? data?.eResult ?? 'no result'}).`);
+            }
+
+            return data;
+        }
+
+        async function loadOrderBook(state, appid, name, signal) {
+            const params = new URLSearchParams({ q: 'Load', qp: JSON.stringify([Number(appid), name]) });
+            const result = await jsonRequest(`/market/orderbook?${params}`, state, { signal });
+            const book = result.data?.success ? result.data.data : null;
+
+            if (!book || !Array.isArray(book.rgCompactSellOrders) || !Array.isArray(book.rgCompactBuyOrders)) {
+                throw new Error('Steam did not return a complete order book.');
+            }
+
+            return book;
+        }
+
+        function listingQuote(seller, fees, wallet) {
+            const minimum = Number(wallet.wallet_market_minimum);
+            const increment = Number(wallet.wallet_currency_increment);
+            const base = seller <= minimum ? minimum : Math.ceil(seller / increment) * increment;
+            const fee = rule => {
+                if (Number(rule.fee_rate ?? 0) <= 0.0000001) {
+                    return 0;
+                }
+
+                const amount = Math.max(minimum, Math.floor(Math.trunc(base * Number(rule.fee_rate ?? 0)) / increment + 0.5) * increment);
+                return Number(rule.fee_cap) > 0 ? Math.min(Number(rule.fee_cap), amount) : amount;
+            };
+
+            return { seller: base, price: base + fee(fees.steam_fee) + fee(fees.publisher_fee) };
+        }
+
+        function quoteAtAsk(ask, fees, wallet) {
+            let low = 1;
+            let high = ask;
+            let quote;
+
+            while (low <= high) {
+                const mid = Math.floor((low + high) / 2);
+                const candidate = listingQuote(mid, fees, wallet);
+
+                if (candidate.price <= ask) {
+                    quote = candidate;
+                    low = mid + 1;
+                } else {
+                    high = mid - 1;
+                }
+            }
+
+            return quote;
+        }
+
+        async function repriceOrders(state) {
+            const rows = state.rows.filter(row => state.selected.has(row.id));
+
+            if (state.loading || state.busy || !rows.length) {
+                return;
+            }
+
+            const resumeChecking = state.priceRun && !state.priceRun.done;
+            state.priceRun?.controller.abort();
+            state.busy = true;
+            renderOrders(state);
+
+            const controller = new AbortController();
+            const dialog = element('dialog', null, 'see-market-dialog see-reprice-dialog');
+            dialog.append(element('h3', 'Reprice Selected Listings'));
+            dialog.append(element('p', 'Prices include fees.'));
+
+            const message = element('p', '', 'see-status');
+            dialog.append(message);
+
+            const preview = makeTable({ host: dialog });
+            const header = preview.createTHead().insertRow();
+            ['Item', 'Current price', 'New price', 'You receive', 'Status'].forEach(text => header.append(element('th', text)));
+            const body = preview.createTBody();
+            const controls = element('div', null, 'see-toolbar');
+            dialog.append(controls);
+
+            let submitting = false;
+            const prepared = [];
+
+            const save = button('Apply Price Changes', async () => {
+                submitting = true;
+                save.disabled = true;
+                close.disabled = true;
+                let completed = 0;
+                let confirmations = 0;
+
+                try {
+                    for (const item of prepared) {
+                        item.status.textContent = 'Submitting…';
+                        const result = await updateListingPrice(state, item.row, item.quote.seller);
+                        completed++;
+
+                        if (result.bRequiresConfirmation) {
+                            confirmations++;
+                            item.row.pendingConfirmation = true;
+                            item.status.textContent = 'Confirm in Steam app / email';
+                        } else {
+                            const quote = listingQuote(Number(result.nPrice ?? item.quote.seller), item.fees, item.wallet);
+                            Object.assign(item.row, quote, { priceText: money(quote.price, item.row.currency), sellerText: money(quote.seller, item.row.currency) });
+                            item.status.textContent = 'Updated';
+                        }
+
+                        renderOrders(state);
+
+                        if (completed < prepared.length) {
+                            await pause(1000, state.controller.signal);
+                        }
+                    }
+
+                    message.textContent = `Updated ${completed} listings. ${confirmations} require Steam confirmation. Refresh to verify final prices.`;
+                } catch (error) {
+                    message.textContent = `Updated ${completed} listings; stopped: ${error.message} Refresh to verify results before trying again.`;
+                } finally {
+                    submitting = false;
+                    close.disabled = false;
+                }
+            }, controls);
+
+            save.disabled = true;
+            const close = button('Close', () => dialog.close(), controls);
+
+            dialog.addEventListener('cancel', event => {
+                if (submitting) {
+                    event.preventDefault();
+                }
+            });
+            dialog.addEventListener('close', () => {
+                controller.abort();
+                dialog.remove();
+                state.busy = false;
+
+                if (!state.controller.signal.aborted) {
+                    renderOrders(state);
+
+                    if (resumeChecking) {
+                        checkListingPrices(state);
+                    }
+                }
+            }, { once: true });
+            state.host.append(dialog);
+            dialog.showModal();
+            preparePrices();
+
+            async function preparePrices() {
+                save.disabled = true;
+                prepared.length = 0;
+                body.replaceChildren();
+                message.textContent = 'Preparing prices and fee rules…';
+                const timestamps = [];
+
+                try {
+                    for (const row of rows) {
+                        controller.signal.throwIfAborted();
+                        state.controller.signal.throwIfAborted();
+
+                        if (!isCommodityListing(row, state)) {
+                            const tr = body.insertRow();
+                            tr.append(element('td', row.name), element('td', row.priceText), element('td', '—'), element('td', '—'), element('td', 'Instance-specific item; automatic repricing skipped'));
+                            continue;
+                        }
+
+                        const identity = priceIdentity(row);
+
+                        if (!identity.appid || !identity.name || !identity.currency) {
+                            throw new Error('Cannot determine the item identity or matching wallet currency.');
+                        }
+
+                        const snapshot = await pricingSnapshot(state, identity);
+                        const { wallet, fees, checkedAt } = snapshot;
+                        controller.signal.throwIfAborted();
+                        state.controller.signal.throwIfAborted();
+                        timestamps.push(checkedAt);
+                        const quote = calculatedListingQuote(row, snapshot, true);
+                        const tr = body.insertRow();
+                        const status = element('td', row.pendingConfirmation ? 'Pending confirmation; skipped' : !quote ? 'No valid price within configured limits; skipped' : quote.seller === row.seller ? 'Unchanged; skipped' : 'Ready');
+                        tr.append(element('td', row.name), element('td', row.priceText), element('td', quote ? money(quote.price, identity.currency) : '—'), element('td', quote ? money(quote.seller, identity.currency) : '—'), status);
+
+                        if (quote && !row.pendingConfirmation && quote.seller !== row.seller) {
+                            prepared.push({ row, quote, fees, wallet, status });
+                        }
+                    }
+
+                    const oldest = timestamps.length ? new Date(Math.min(...timestamps)).toLocaleString() : '—';
+                    message.textContent = `${prepared.length} / ${rows.length} listings ready. Oldest price check: ${oldest}.`;
+                    save.disabled = !prepared.length;
+                } catch (error) {
+                    if (!controller.signal.aborted && !state.controller.signal.aborted) {
+                        message.textContent = `Could not prepare prices: ${error.message}`;
+                    }
+                }
+            }
+        }
+
+        function* nativeReactProps(node) {
+            // Read Steam's row and pager props, avoiding translated labels and CSS-module hashes.
+            const element = node.wrappedJSObject || node;
+            const key = Object.getOwnPropertyNames(element).find(name => name.startsWith('__reactFiber$') || name.startsWith('__reactInternalInstance$'));
+            const visited = new Set();
+
+            for (let fiber = element[key]; fiber && !visited.has(fiber); fiber = fiber.return) {
+                visited.add(fiber);
+
+                if (fiber.memoizedProps && typeof fiber.memoizedProps === 'object') {
+                    yield fiber.memoizedProps;
+                }
+            }
+        }
+
+        function nativeListingControls(id) {
+            let pager;
+
+            for (const node of unsafeWindow.document.querySelectorAll('button')) {
+                if (node.closest('.see-modern-market, dialog, [role=dialog], [aria-modal=true]')) {
+                    continue;
+                }
+
+                for (const props of nativeReactProps(node)) {
+                    if (!node.disabled && String(props.activeListing?.listing?.listingid) === id) {
+                        return { button: node, pager };
+                    }
+
+                    if (typeof props.onChangePage === 'function' && Number.isSafeInteger(props.cPerPage) && props.cPerPage > 0
+                        && (props.query || props.queryResult)?.data?.rgItems?.some(item => item.listing)) {
+                        pager = props;
+                    }
+                }
+            }
+
+            return { pager };
+        }
+
+        function resumeMarketModify(state) {
+            if (state.kind !== 'activelistings' || state.home || state.item) {
+                return;
+            }
+
+            try {
+                const pending = JSON.parse(sessionStorage.getItem(pendingModifyKey) || 'null');
+
+                if (!pending) {
+                    return;
+                }
+
+                sessionStorage.removeItem(pendingModifyKey);
+                const age = Date.now() - Number(pending.createdAt);
+
+                if (!Number.isFinite(age) || age < 0 || age > 300000 || typeof pending.id !== 'string') {
+                    return;
+                }
+
+                const row = state.rows.find(row => row.id === pending.id);
+
+                if (row) {
+                    modifyOrder(state, row);
+                }
+            } catch {
+                // Unavailable tab storage must not prevent normal list initialization.
+            }
+        }
+
+        async function modifyOrder(state, row) {
+            if (state.busy || state.loading) {
+                return;
+            }
+
+            const signal = AbortSignal.any([state.controller.signal, AbortSignal.timeout(15000)]);
+            state.busy = true;
+            state.notice = 'Opening Steam’s Modify window…';
+            renderOrders(state);
+            let navigated = false;
+
+            try {
+                while (true) {
+                    signal.throwIfAborted();
+                    const controls = nativeListingControls(row.id);
+
+                    if (controls.button) {
+                        controls.button.click();
+                        state.notice = '';
+                        return;
+                    }
+
+                    if (state.home && !controls.pager) {
+                        // Home only renders a small native preview. Open the full native list
+                        // before asking Steam to show Modify for an item outside that preview.
+                        sessionStorage.setItem(pendingModifyKey, JSON.stringify({ id: row.id, createdAt: Date.now() }));
+                        unsafeWindow.location.assign(`${location.origin}/market/activelistings`);
+                        return;
+                    }
+
+                    if (!navigated && !state.item && Number.isSafeInteger(row.nativeOffset) && controls.pager) {
+                        controls.pager.onChangePage(Math.floor(row.nativeOffset / controls.pager.cPerPage));
+                        navigated = true;
+                    }
+
+                    await pause(100, signal);
+                }
+            } catch {
+                if (!state.controller.signal.aborted) {
+                    state.notice = 'Steam’s Modify window could not be opened. Refresh the page or use Show Original Steam List.';
+                }
+            } finally {
+                state.busy = false;
+
+                if (!state.controller.signal.aborted) {
+                    renderOrders(state);
+                }
+            }
+        }
+
+        function marketHeading(host, label, path) {
+            const heading = element('div', null, 'see-heading');
+            heading.append(element('h3', label));
+
+            if (path) {
+                button('Show Original Steam List', () => {
+                    suppressedPath = path;
+                    cleanup();
+                }, heading);
+            }
+
+            host.append(heading);
+            return heading;
+        }
+
+        function ordersUI(state, heading) {
+            const buy = state.kind === 'buyorders';
+            state.sort ||= { key: 'name', direction: 1 };
+            const toolbar = element('div', null, 'see-toolbar see-order-controls');
+            state.search = element('input');
+            state.search.type = 'search';
+            state.search.placeholder = 'Search names, games, types, prices…';
+            state.search.setAttribute('aria-label', 'Search all item information');
+            state.search.addEventListener('input', () => renderOrders(state));
+            state.remove = button(buy ? 'Cancel Selected' : 'Remove Selected', () => removeOrders(state, state.rows.filter(row => state.selected.has(row.id))), toolbar);
+
+            if (!buy) {
+                state.reprice = button('Reprice Selected', () => repriceOrders(state), toolbar);
+                state.reprice.title = 'Reprice selected listings using your pricing algorithm and offset';
+                state.selectOverpriced = button('Select Overpriced', () => {
+                    matches(state).filter(row => priceRating(row) === 'overpriced').forEach(row => state.selected.add(row.id));
+                    renderOrders(state);
+                }, toolbar);
+                state.pricingStatus = element('p', '', 'see-status see-price-status');
+                state.pricingStatus.setAttribute('aria-live', 'polite');
+            }
+
+            state.refresh = button('Refresh', async event => {
+                if (event.shiftKey) {
+                    await clearMarketPricingCaches();
+                }
+
+                await loadOrders(state, true);
+            }, toolbar);
+            state.refresh.title = 'Refresh listings. Shift+click clears cached prices.';
+            toolbar.append(state.search);
+
+            state.count = element('p', '', 'see-status');
+            state.totals = element('div', '', 'see-totals');
+            state.totals.setAttribute('aria-live', 'polite');
+
+            heading.insertBefore(state.totals, heading.querySelector('button'));
+            const summary = element('div', null, 'see-summary');
+            summary.append(state.count);
+
+            if (state.pricingStatus) {
+                summary.append(state.pricingStatus);
+            }
+
+            state.host.append(toolbar, summary);
+            const table = makeTable(state);
+            table.classList.add('see-orders');
+            const head = table.createTHead().insertRow();
+            const selection = element('th');
+            state.all = element('input');
+            state.all.type = 'checkbox';
+            state.all.setAttribute('aria-label', 'Select all matching items');
+            state.all.addEventListener('change', () => {
+                const checked = state.all.checked;
+                matches(state).forEach(row => checked ? state.selected.add(row.id) : state.selected.delete(row.id));
+                renderOrders(state);
+            });
+            selection.append(state.all);
+            head.append(selection);
+            state.columns = {
+                name: 'Name',
+                [buy ? 'quantity' : 'date']: buy ? 'Quantity' : 'Listed on',
+                price: buy ? 'Bid price' : 'Asking price',
+                typical: 'Typical price'
+            };
+
+            for (const [key, text] of Object.entries(state.columns)) {
+                const th = element('th');
+                th.scope = 'col';
+                th.setAttribute('aria-sort', key === state.sort.key ? (state.sort.direction === 1 ? 'ascending' : 'descending') : 'none');
+                const sort = button(text, () => {
+                    state.sort = { key, direction: state.sort?.key === key ? -state.sort.direction : 1 };
+                    head.querySelectorAll('[aria-sort]').forEach(h => h.setAttribute('aria-sort', 'none'));
+                    th.setAttribute('aria-sort', state.sort.direction === 1 ? 'ascending' : 'descending');
+                    renderOrders(state);
+
+                    if (!buy && !state.loading && !state.busy) {
+                        checkListingPrices(state);
+                    }
+                }, th);
+                sort.title = `Sort by ${text.toLowerCase()} in ascending or descending order`;
+                head.append(th);
+            }
+
+            const actions = element('th');
+            actions.append(element('span', 'Action', 'see-visually-hidden'));
+            head.append(actions);
+            state.body = table.createTBody();
+            loadOrders(state);
+        }
+
+        function makeTable(state) {
+            const wrap = element('div', null, 'see-table-wrap');
+            const table = element('table', null, 'see-table');
+            wrap.append(table);
+            state.host.append(wrap);
+            return table;
+        }
+
+        function historyUI(state) {
+            state.page = 1;
+            state.pageSize = 100;
+            state.total = null;
+            state.historyPages = new Map();
+
+            const pages = seedRows('history');
+            pages.forEach(batch => {
+                if (batch.total != null) {
+                    state.total = batch.total;
+                }
+
+                // Show short SSR previews immediately, but never mix them with a newer page.
+                if (batch.start % state.pageSize === 0 && (batch.items.length === state.pageSize || !batch.more && batch.items.length < state.pageSize)) {
+                    cacheHistoryPage(state, batch.start / state.pageSize, batch.items, batch.more);
+                }
+            });
+
+            state.historyRequested = state.historyPages.size > 0;
+            historySearchUI(state);
+            state.pager = element('form', null, 'see-toolbar see-history-pagination');
+            state.host.append(state.pager);
+            const table = makeTable(state);
+            table.classList.add('see-history');
+            const head = table.createTHead().insertRow();
+            head.className = 'see-visually-hidden';
+            ['Name', 'Listed on', 'Acted on', 'Price'].forEach(text => head.append(element('th', text)));
+            state.body = table.createTBody();
+            const preview = pages.find(batch => batch.start === 0);
+
+            if (preview) {
+                historyRows(state, preview.items.slice(0, state.pageSize).map(historyEventRow));
+            }
+
+            loadHistory(state, 1);
+        }
+
+        function historySearchUI(state) {
+            const form = element('form', null, 'see-toolbar see-history-search');
+            const field = (text, type, ariaLabel) => {
+                const label = element('label', text);
+                const input = element('input');
+                input.type = type;
+                input.setAttribute('aria-label', ariaLabel);
+                label.append(input);
+                form.append(label);
+                return input;
+            };
+
+            state.historyName = field('Item or game name', 'search', 'Search history by item or game name');
+            state.historyName.placeholder = 'Enter all or part of an item or game name';
+            state.historyFrom = field('From date', 'date', 'From date');
+            state.historyTo = field('To date', 'date', 'To date');
+            state.historySearchButton = button('Start Search', () => {
+                if (state.historySearchRun) {
+                    state.historySearchButton.disabled = true;
+                    state.status.textContent = 'Stopping search…';
+                    state.historySearchRun.controller.abort();
+                } else {
+                    searchHistory(state);
+                }
+            }, form);
+            state.historyClear = button('Clear Search', () => {
+                state.historySearchRun?.controller.abort();
+                state.historySearchRun = null;
+                state.searchResults = null;
+                state.historyName.value = '';
+                state.historyFrom.value = '';
+                state.historyTo.value = '';
+                loadHistory(state, Math.floor((state.historyBrowseStart || 0) / state.pageSize) + 1);
+            }, form);
+            form.addEventListener('submit', event => {
+                event.preventDefault();
+                state.historySearchButton.click();
+            });
+            state.host.append(form, element('p', 'Search by item or game name, transaction date, or both. Dates use your local time; the end date is included.', 'see-status'));
+        }
+
+        function syncHistorySearch(state) {
+            const active = Boolean(state.historySearchRun);
+            state.historySearchButton.textContent = active ? 'Stop Search' : 'Start Search';
+            state.historySearchButton.disabled = state.loading;
+            state.historyClear.disabled = state.loading || (!active && state.searchResults == null);
+            [state.historyName, state.historyFrom, state.historyTo].forEach(input => {
+                input.disabled = active || state.loading;
+            });
+        }
+
+        function cacheHistoryPage(state, page, events, more, signatures = new Set([JSON.stringify(events)])) {
+            if (!more && (events.length || page === 0)) {
+                state.total = page * state.pageSize + events.length;
+            }
+
+            const batch = { events, more, signatures };
+            state.historyPages.set(page, batch);
+
+            // Keep browsing and date probes reusable without retaining an entire account history.
+            while (state.historyPages.size > 20) {
+                state.historyPages.delete(state.historyPages.keys().next().value);
+            }
+
+            return batch;
+        }
+
+        async function historyBatch(state, run, page, onPartial) {
+            state.controller.signal.throwIfAborted();
+            run.controller.signal.throwIfAborted();
+
+            if (state.historyPages.has(page)) {
+                return state.historyPages.get(page);
+            }
+
+            const start = page * state.pageSize;
+
+            if (state.total != null && start >= state.total) {
+                return { events: [], more: false };
+            }
+
+            const events = [];
+            const signatures = new Set();
+            let more;
+
+            do {
+                await paceHistorySearch(state, run);
+                // Only request a smaller remainder if Steam clamped the previous response.
+                const offset = start + events.length;
+                const count = state.pageSize - events.length;
+                const data = await queryAction('QueryMyHistory', [offset, count], state, run.controller.signal);
+                state.controller.signal.throwIfAborted();
+                run.controller.signal.throwIfAborted();
+                const batch = marketPage(data, offset, 'rgEvents');
+
+                if (batch.items.length > count) {
+                    throw new Error('Steam did not return valid market history. Please check that you are signed in.');
+                }
+
+                const signature = JSON.stringify(batch.items);
+
+                if (batch.items.length && (signatures.has(signature) || [...state.historyPages.values()].some(cached => cached.signatures.has(signature)))) {
+                    throw new Error('Steam returned a duplicate or empty page. Please refresh and try again.');
+                }
+
+                signatures.add(signature);
+
+                if (batch.total != null) {
+                    state.total = batch.total;
+                }
+
+                events.push(...batch.items);
+                more = batch.more;
+
+                if (more && events.length < state.pageSize) {
+                    onPartial?.(events);
+                }
+            } while (more && events.length < state.pageSize);
+
+            return cacheHistoryPage(state, page, events, more, signatures);
+        }
+
+        function historyEventRow(event) {
+            const description = event.description || {};
+            const purchase = event.purchase || {};
+            const bought = event.event_type === 4;
+            const price = bought
+                ? Number(purchase.paid_amount || 0) + Number(purchase.paid_fee || 0) + Number(purchase.added_tax || 0)
+                : Number(purchase.received_amount || 0);
+
+            return {
+                name: description.market_name || description.name || '',
+                type: description.type || '',
+                game: gameName(description),
+                description,
+                href: itemURL(description),
+                image: itemImage(description),
+                dateText: dateText(Number(event.time_listing)),
+                actedText: dateText(Number(event.time_event)),
+                priceText: money(price, bought ? purchase.currencyid : purchase.received_currencyid),
+                bought
+            };
+        }
+
+        function historyRows(state, rows) {
+            if (rows.length && rows.length === state.historyRenderedRows?.length && rows.every((row, index) => row === state.historyRenderedRows[index])) {
+                return;
+            }
+
+            state.historyRenderedRows = [...rows];
+            const rendered = state.historyRenderedRows;
+            state.body.replaceChildren();
+            rows.forEach(row => {
+                const tr = element('tr', null, row.bought ? 'see-purchased' : 'see-sold');
+                const acted = element('td');
+                acted.append(element('span', row.bought ? 'Purchased' : 'Sold'), row.actedText);
+                tr.append(itemCell(row), labeledCell(row.dateText, 'Listed on'), acted, labeledCell(row.priceText, 'Price'));
+                state.body.append(tr);
+            });
+            updateRowGames(rows, state.controller.signal).then(changed => {
+                if (changed && !state.controller.signal.aborted && state.historyRenderedRows === rendered) {
+                    state.historyRenderedRows = null;
+                    historyRows(state, rows);
+                }
+            });
+
+            if (!rows.length) {
+                const cell = element('td', state.searchResults == null ? 'No market history.' : 'No matching records found.');
+                cell.colSpan = 4;
+                state.body.insertRow().append(cell);
+            }
+        }
+
+        function showHistoryResults(state) {
+            const pages = Math.max(1, Math.ceil(state.searchResults.length / state.pageSize));
+            state.page = Math.min(state.page, pages);
+            const start = (state.page - 1) * state.pageSize;
+            historyRows(state, state.searchResults.slice(start, start + state.pageSize));
+            renderPager(state);
+        }
+
+        async function paceHistorySearch(state, run) {
+            if (state.historyRequested) {
+                await pause(1000, run.controller.signal);
+            }
+
+            run.controller.signal.throwIfAborted();
+            state.historyRequested = true;
+        }
+
+        async function historySearchPage(state, run, page) {
+            const batch = await historyBatch(state, run, page);
+
+            if (batch.events.some(event => !Number.isFinite(Number(event.time_event)) || Number(event.time_event) <= 0)) {
+                throw new Error('Steam did not return complete transaction dates. The date search cannot continue.');
+            }
+
+            return batch;
+        }
+
+        async function historyDateBound(state, run, before, useOldest) {
+            const isBefore = async page => {
+                const { events } = await historySearchPage(state, run, page);
+                return !events.length || Number((useOldest ? events.at(-1) : events[0]).time_event) < before;
+            };
+            let low = 0;
+            let high = state.total == null ? 1 : Math.ceil(state.total / state.pageSize);
+
+            if (state.total == null) {
+                if (await isBefore(0)) {
+                    return 0;
+                }
+
+                low = 1;
+
+                while (!await isBefore(high)) {
+                    low = high + 1;
+                    high *= 2;
+
+                    if (!Number.isSafeInteger(high * state.pageSize)) {
+                        throw new Error('Steam did not return valid market history. Please check that you are signed in.');
+                    }
+                }
+            }
+
+            while (low < high) {
+                run.controller.signal.throwIfAborted();
+                const middle = Math.floor((low + high) / 2);
+
+                if (await isBefore(middle)) {
+                    high = middle;
+                } else {
+                    low = middle + 1;
+                }
+            }
+
+            return low;
+        }
+
+        async function searchHistory(state) {
+            if (state.loading || state.historySearchRun) {
+                return;
+            }
+
+            const name = state.historyName.value.normalize('NFKC').toLowerCase().trim();
+            const from = state.historyFrom.value;
+            const to = state.historyTo.value;
+
+            if (!name && !from && !to) {
+                state.status.textContent = 'Enter an item or game name, a start date or an end date.';
+                return;
+            }
+
+            const since = from ? new Date(`${from}T00:00:00`).getTime() : null;
+            const endDate = to ? new Date(`${to}T00:00:00`) : null;
+            endDate?.setDate(endDate.getDate() + 1);
+            const until = endDate?.getTime() ?? null;
+
+            if (since != null && !Number.isFinite(since) || until != null && !Number.isFinite(until) || since != null && until != null && since >= until) {
+                state.status.textContent = 'Choose a valid date range with the start date on or before the end date.';
+                return;
+            }
+
+            if (state.searchResults == null) {
+                state.historyBrowseStart = (state.page - 1) * state.pageSize;
+            }
+
+            const run = { controller: new AbortController(), scanned: 0, target: null };
+            state.historySearchRun = run;
+            state.searchResults = [];
+            state.page = 1;
+            showHistoryResults(state);
+            state.status.textContent = 'Starting search…';
+
+            try {
+                const matchesName = row => `${row.name} ${row.game}`.normalize('NFKC').toLowerCase().includes(name);
+                const update = () => {
+                    if (state.controller.signal.aborted || run.controller.signal.aborted) {
+                        return;
+                    }
+
+                    showHistoryResults(state);
+                    state.status.textContent = run.target == null
+                        ? `Searching… ${run.scanned.toLocaleString('en-US')} records checked · ${state.searchResults.length.toLocaleString('en-US')} matches.`
+                        : `Searching… ${run.scanned.toLocaleString('en-US')} / ${run.target.toLocaleString('en-US')} records checked · ${state.searchResults.length.toLocaleString('en-US')} matches.`;
+                };
+
+                if (since != null || until != null) {
+                    state.status.textContent = 'Locating records in the selected date range…';
+                }
+
+                const first = until == null ? 0 : await historyDateBound(state, run, until, true);
+                const last = since == null ? null : await historyDateBound(state, run, since, false);
+                const end = last == null ? state.total : Math.min(last * state.pageSize, state.total ?? Infinity);
+                run.target = end == null ? null : Math.max(0, end - first * state.pageSize);
+
+                for (let page = first; last == null || page < last; page++) {
+                    const batch = since == null && until == null ? await historyBatch(state, run, page) : await historySearchPage(state, run, page);
+                    run.controller.signal.throwIfAborted();
+                    const rows = [];
+
+                    for (const event of batch.events) {
+                        const time = Number(event.time_event);
+
+                        if ((since == null || time >= since) && (until == null || time < until)) {
+                            rows.push(historyEventRow(event));
+                        }
+                    }
+
+                    await updateRowGames(rows, run.controller.signal);
+                    run.controller.signal.throwIfAborted();
+                    state.searchResults.push(...rows.filter(matchesName));
+                    run.scanned += batch.events.length;
+                    update();
+
+                    if (!batch.more) {
+                        break;
+                    }
+                }
+
+                state.status.textContent = `Search complete. Checked ${run.scanned.toLocaleString('en-US')} records; found ${state.searchResults.length.toLocaleString('en-US')} matches.`;
+            } catch (error) {
+                if (!state.controller.signal.aborted && state.historySearchRun === run) {
+                    state.status.textContent = run.controller.signal.aborted
+                        ? `Search stopped. Checked ${run.scanned.toLocaleString('en-US')} records; found ${state.searchResults.length.toLocaleString('en-US')} matches.`
+                        : `Search stopped: ${error.message} Found ${state.searchResults.length.toLocaleString('en-US')} matches. You can start a new search.`;
+                }
+            } finally {
+                if (state.historySearchRun === run) {
+                    state.historySearchRun = null;
+
+                    if (!state.controller.signal.aborted) {
+                        showHistoryResults(state);
+                    }
+                }
+            }
+        }
+
+        function renderPager(state) {
+            const searching = state.searchResults != null;
+            const total = searching ? state.searchResults.length : state.total;
+            const totalPages = total == null ? null : Math.max(1, Math.ceil(total / state.pageSize));
+            state.pager.replaceChildren();
+            const navigate = (label, page, disabled) => {
+                const node = button(label, () => {
+                    if (searching) {
+                        state.page = page;
+                        showHistoryResults(state);
+                    } else {
+                        loadHistory(state, page);
+                    }
+                }, state.pager);
+                node.disabled = disabled || state.loading;
+
+                if (page === state.page && /^\d+$/.test(label)) {
+                    node.setAttribute('aria-current', 'page');
+                }
+            };
+            navigate('Previous', state.page - 1, state.page <= 1);
+            const numbers = [...new Set([1, ...Array.from({ length: 5 }, (_, i) => state.page + i - 2), totalPages])].filter(p => p > 0 && (totalPages == null || p <= totalPages)).sort((a, b) => a - b);
+            numbers.forEach((page, i) => {
+                if (i && page - numbers[i - 1] > 1) {
+                    state.pager.append(element('span', '…'));
+                }
+
+                navigate(String(page), page, page === state.page);
+            });
+            navigate('Next', state.page + 1, totalPages != null && state.page >= totalPages);
+            const jump = element('input');
+            jump.type = 'number';
+            jump.min = '1';
+
+            if (totalPages != null) {
+                jump.max = String(totalPages);
+            }
+
+            jump.step = '1';
+            jump.value = String(state.page);
+            jump.disabled = state.loading;
+            jump.setAttribute('aria-label', 'Page number');
+            state.pager.append(jump);
+            const go = element('button', 'Go');
+            go.type = 'submit';
+            go.disabled = state.loading;
+            state.pager.append(go);
+            state.pager.onsubmit = event => {
+                event.preventDefault();
+                const page = Number(jump.value);
+
+                if (Number.isSafeInteger(page) && Number.isSafeInteger(page * state.pageSize) && page >= 1 && (totalPages == null || page <= totalPages)) {
+                    if (searching) {
+                        state.page = page;
+                        showHistoryResults(state);
+                    } else {
+                        loadHistory(state, page);
+                    }
+                }
+            };
+            state.pager.append(element('span', total == null ? `Page ${state.page} · total pages unknown` : (searching ? `${total.toLocaleString('en-US')} matches / ${totalPages.toLocaleString('en-US')} pages` : `${total.toLocaleString('en-US')} records / ${totalPages.toLocaleString('en-US')} pages`)));
+            syncHistorySearch(state);
+        }
+
+        async function loadHistory(state, page) {
+            if (state.loading) {
+                return;
+            }
+
+            state.loading = true;
+            state.status.textContent = `Loading page ${page}…`;
+            state.body.style.opacity = '0.5';
+            renderPager(state);
+            const start = (page - 1) * state.pageSize;
+
+            try {
+                const run = { controller: state.controller };
+                const batch = await historyBatch(state, run, page - 1, events => {
+                    if (!state.historyHasPage) {
+                        historyRows(state, events.map(historyEventRow));
+                    }
+
+                    state.status.textContent = `Loading page ${page}: ${events.length} records…`;
+                });
+
+                if (state.controller.signal.aborted) {
+                    return;
+                }
+
+                const rows = batch.events.map(historyEventRow);
+
+                if (start && !rows.length) {
+                    throw new Error('No records at this page. Try an earlier page.');
+                }
+
+                state.page = page;
+                state.historyHasPage = true;
+                historyRows(state, rows);
+                state.status.textContent = state.total == null
+                    ? `${start + 1}–${start + rows.length} records. More history is available; Steam does not provide a total.`
+                    : `${rows.length ? start + 1 : 0}–${start + rows.length} / ${state.total.toLocaleString('en-US')} records.`;
+            } catch (error) {
+                showError(state, error, () => loadHistory(state, page));
+            } finally {
+                state.loading = false;
+                state.body.style.opacity = '';
+
+                if (!state.controller.signal.aborted) {
+                    renderPager(state);
+                }
+            }
+        }
+
+        function showError(state, error, retry) {
+            if (state.controller.signal.aborted) {
+                return;
+            }
+
+            state.loading = false;
+
+            if (state.kind !== 'history') {
+                renderOrders(state);
+            }
+
+            state.status.replaceChildren(element('span', error.message || 'Loading failed. Please try again.'));
+            button('Retry', retry, state.status);
+        }
+
+        function cleanup() {
+            if (view) {
+                view.historySearchRun?.controller.abort();
+                view.controller.abort();
+                view.host.remove();
+                view.books?.forEach(detachItemBook);
+
+                if (view.restoreFetch) {
+                    view.restoreFetch();
+                }
+
+                view = null;
+            }
+
+            document.querySelectorAll('[data-see-native-market]').forEach(node => node.removeAttribute('data-see-native-market'));
+
+            if (settingsButton) {
+                settingsButton.disabled = false;
+            }
+        }
+
+        function orderStates() {
+            return view?.ownStates || (view && view.kind !== 'history' ? [view] : []);
+        }
+
+        function openMarketSettings() {
+            if (orderStates().some(state => state.busy) || document.querySelector('.see-settings-dialog')) {
+                return;
+            }
+
+            // The SSR market does not load Steam's legacy modal JS/CSS. Match the
+            // inventory's ShowConfirmDialog structure without depending on it.
+            const dialog = element('dialog', null, 'newmodal see-settings-dialog');
+            const headerBorder = element('div', null, 'newmodal_header_border');
+            const header = element('div', null, 'newmodal_header');
+            const dismiss = button('×', () => dialog.close(), header);
+            dismiss.className = 'newmodal_close';
+            dismiss.setAttribute('aria-label', 'Close');
+            const title = element('div', 'Steam Economy Enhancer', 'title_text');
+            title.id = 'see-settings-title';
+            title.setAttribute('role', 'heading');
+            title.setAttribute('aria-level', '2');
+            dialog.setAttribute('aria-labelledby', title.id);
+            header.append(title);
+            headerBorder.append(header);
+            const border = element('div', null, 'newmodal_content_border');
+            const content = element('div', null, 'newmodal_content');
+            border.append(content);
+            dialog.append(element('div', null, 'modal_top_bar'), headerBorder, border);
+            const form = createSettingsForm();
+            const message = element('p', '');
+            message.setAttribute('role', 'status');
+            const controls = element('div', null, 'newmodal_buttons');
+            content.append(form, message, controls);
+            const save = button('', () => {
+                const invalid = [...form.querySelectorAll('input, select')].some(field => !field.checkValidity())
+                    || ['NORMAL', 'FOIL', 'MISC'].some(category => Number(form.querySelector(`#SETTING_MIN_${category}_PRICE`).value) > Number(form.querySelector(`#SETTING_MAX_${category}_PRICE`).value));
+
+                if (invalid) {
+                    message.textContent = 'Enter valid settings. Minimum prices must not exceed maximum prices.';
+                    return;
+                }
+
+                saveSettingsForm(form);
+                dialog.close();
+
+                for (const state of orderStates()) {
+                    state.priceRun?.controller.abort();
+                    state.rows.forEach(row => delete row.referencePrice);
+                    state.progressNotice = '';
+                    renderOrders(state);
+                    checkListingPrices(state);
+                }
+            }, controls);
+            save.className = 'btn_green_steamui btn_medium';
+            save.append(element('span', 'Save Settings'));
+            const close = button('', () => dialog.close(), controls);
+            close.className = 'btn_grey_steamui btn_medium';
+            close.append(element('span', 'Close'));
+            dialog.addEventListener('close', () => dialog.remove(), { once: true });
+            document.body.append(dialog);
+            dialog.showModal();
+        }
+
+        function ensureMarketSettings() {
+            if (!settingsBar) {
+                settingsBar = element('span', null, 'see-settings-entry');
+                settingsBar.id = 'see-market-settings';
+                const trigger = element('span');
+                trigger.id = 'see_settings';
+                settingsButton = button('⬖ Steam Economy Enhancer', openMarketSettings, trigger);
+                settingsButton.setAttribute('aria-label', 'SEE settings');
+                settingsBar.append(trigger);
+            }
+
+            // Wait for both page load and the actual header destination; never flash in the body.
+            settingsBar.hidden = document.readyState !== 'complete' || !placeSettingsEntry(settingsBar, true);
+
+            if (settingsBar.hidden) {
+                settingsBar.remove();
+            }
+        }
+
+        function marketLinkPath(link) {
+            try {
+                const url = new URL(link.getAttribute('href'), location.href);
+                return url.origin === location.origin ? url.pathname.replace(/\/+$/, '') : null;
+            } catch {
+                return null;
+            }
+        }
+
+        function marketNavigation() {
+            const paths = ['/market/activelistings', '/market/buyorders', '/market/history'];
+            const links = [...document.querySelectorAll('a[href]')].filter(link => !link.closest('.see-modern-market') && paths.includes(marketLinkPath(link)));
+            const candidates = new Set();
+
+            for (const link of links) {
+                for (let parent = link.parentElement; parent && parent !== document.body; parent = parent.parentElement) {
+                    if (paths.every(path => links.some(other => marketLinkPath(other) === path && parent.contains(other)))) {
+                        candidates.add(parent);
+                        break;
+                    }
+                }
+            }
+
+            // Ignore outer wrappers reached from the language menu or account summary.
+            return [...candidates].find(parent => ![...candidates].some(other => other !== parent && parent.contains(other)));
+        }
+
+        function nativeMarketGrids() {
+            return [...document.querySelectorAll('[style]')].flatMap(node => {
+                if (node.closest('.see-modern-market')) {
+                    return [];
+                }
+
+                const columns = node.style.getPropertyValue('--grid-columns') || node.style.getPropertyValue('--columns');
+
+                if (!columns.includes('nameblock-start')) {
+                    return [];
+                }
+
+                const kind = columns.includes('acted-start') ? 'history'
+                    : columns.includes('bid-start') ? 'buyorders'
+                        : columns.includes('date-start') && columns.includes('modify-start') ? 'activelistings' : null;
+                return kind ? [{ node, kind }] : [];
+            });
+        }
+
+        function homeOrderPanels() {
+            const grids = nativeMarketGrids();
+            const candidates = new Map();
+
+            for (const link of document.querySelectorAll('a[href]')) {
+                if (link.closest('.see-modern-market')) {
+                    continue;
+                }
+
+                const kind = marketLinkPath(link)?.match(/^\/market\/(activelistings|buyorders)$/)?.[1];
+
+                if (!kind) {
+                    continue;
+                }
+
+                for (let parent = link.parentElement; parent && parent !== document.body; parent = parent.parentElement) {
+                    const contained = grids.filter(grid => parent.contains(grid.node));
+
+                    if (contained.length) {
+                        if (contained.length === 1 && contained[0].kind === kind) {
+                            candidates.set(parent, kind);
+                        }
+
+                        break;
+                    }
+                }
+            }
+
+            return [...candidates].filter(([node]) => ![...candidates.keys()].some(other => other !== node && node.contains(other)))
+                .map(([node, kind]) => ({ node, kind }));
+        }
+
+        function attachHomePanels(state, panels = homeOrderPanels()) {
+            // Steam unmounts both native panels when the account summary is collapsed.
+            // Keep our sibling mounted so expanding it restores filters and selection.
+            state.host.hidden = !panels.length;
+
+            // Hide the native panels as soon as SEE takes over. Otherwise the home
+            // page shows the native listing, then our loading state, then our rows.
+            panels.forEach(panel => panel.node.setAttribute('data-see-native-market', ''));
+
+            if (panels.length && !state.host.isConnected) {
+                panels[0].node.before(state.host);
+            }
+        }
+
+        function attachMarketList(state) {
+            const navigation = marketNavigation();
+
+            if (navigation) {
+                if (!state.host.isConnected) {
+                    navigation.after(state.host);
+                }
+
+                for (let sibling = state.host.nextElementSibling; sibling; sibling = sibling.nextElementSibling) {
+                    sibling.setAttribute('data-see-native-market', '');
+                }
+            } else {
+                const grid = nativeMarketGrids().find(grid => grid.kind === state.kind)?.node;
+
+                if (grid) {
+                    grid.setAttribute('data-see-native-market', '');
+
+                    if (!state.host.isConnected) {
+                        grid.before(state.host);
+                    }
+                }
+            }
+        }
+
+        async function finishHomeGroup(group) {
+            if (!group.active || group.pending.size || group.finishing) {
+                return;
+            }
+
+            group.finishing = true;
+            const signal = group.states[0]?.controller.signal;
+
+            if (signal) {
+                try {
+                    await updateRowGames(group.states.flatMap(state => state.rows), signal);
+                } catch {
+                    // Metadata failure must not prevent the home panels from rendering.
+                }
+            }
+
+            const visibleStates = group.states.filter(state => !state.controller.signal.aborted && (state.loadSucceeded ? state.rows.length > 0 : true));
+            const visibleKinds = new Set(visibleStates.map(state => state.kind));
+            homeOrderPanels().forEach(panel => {
+                if (visibleKinds.has(panel.kind)) {
+                    panel.node.setAttribute('data-see-native-market', '');
+                }
+            });
+            group.active = false;
+            group.loading?.remove();
+
+            for (const state of visibleStates) {
+                state.host.hidden = false;
+            }
+
+            for (const state of visibleStates) {
+                if (state.loadSucceeded && state.rows.length > 0) {
+                    renderOrders(state);
+                }
+            }
+
+            for (const state of visibleStates) {
+                if (state.loadSucceeded && state.rows.length > 0) {
+                    checkListingPrices(state);
+                    resumeMarketModify(state);
+                }
+            }
+        }
+
+        function mountHomePage(path) {
+            const panels = homeOrderPanels();
+
+            if (!panels.length) {
+                return;
+            }
+
+            const host = element('section', null, 'see-modern-market');
+            host.id = 'see-modern-market';
+            const state = { path, host, home: true, controller: new AbortController(), ownStates: [] };
+            view = state;
+            const kinds = ['activelistings', 'buyorders'];
+            const group = { states: [], pending: new Set(kinds), active: true, finishing: false, loading: null };
+            state.homeGroup = group;
+            attachHomePanels(state, panels);
+
+            for (const kind of kinds) {
+                const section = element('section');
+                section.hidden = true;
+                section.dataset.seeOrderKind = kind;
+                const sell = kind === 'activelistings';
+                const heading = marketHeading(section, sell ? 'Your sell listings' : 'Your buy orders', sell ? path : null);
+                host.append(section);
+                const own = { host: section, kind, home: true, homeGroup: group, controller: state.controller, rows: [], selected: new Set(), loading: false, busy: false, loadSucceeded: false };
+                own.status = element('div', '', 'see-status');
+                own.status.setAttribute('role', 'status');
+                state.ownStates.push(own);
+                group.states.push(own);
+                ordersUI(own, heading);
+                section.append(own.status);
+            }
+        }
+
+        function mount() {
+            ensureMarketSettings();
+            const path = location.pathname.replace(/\/+$/, '');
+            const kind = path.match(/^\/market\/(activelistings|buyorders|history)$/)?.[1];
+
+            // Steam can temporarily disconnect the host during native rerenders.
+            // Reattach the existing view instead of restarting the order load.
+            if (view?.path === path) {
+                if (view.home) {
+                    attachHomePanels(view);
+                } else if (view.item) {
+                    if (!view.host.isConnected) {
+                        attachItemPage(view.host);
+                    }
+
+                    if (view.host.isConnected) {
+                        refreshItemBook(view);
+                        attachItemTables(view);
+                    }
+                } else {
+                    attachMarketList(view);
+                }
+
+                return;
+            }
+
+            cleanup();
+            const itemPath = path.match(/^\/market\/listings\/(\d+)\/([^/]+)(?:\/[^/]+)?$/);
+
+            if (itemPath && suppressedPath !== path) {
+                mountItemPage(path, Number(itemPath[1]), decodeURIComponent(itemPath[2]));
+                return;
+            }
+
+            if (path === '/market' && suppressedPath !== path) {
+                mountHomePage(path);
+                return;
+            }
+
+            if (!kind || suppressedPath === path) {
+                return;
+            }
+
+            const navigation = marketNavigation();
+            const grid = nativeMarketGrids().find(grid => grid.kind === kind)?.node;
+
+            if (!navigation && !grid) {
+                return;
+            }
+
+            const host = element('section', null, 'see-modern-market');
+            host.id = 'see-modern-market';
+
+            if (navigation) {
+                for (let sibling = navigation.nextElementSibling; sibling; sibling = sibling.nextElementSibling) {
+                    sibling.setAttribute('data-see-native-market', '');
+                }
+
+                navigation.after(host);
+            } else {
+                grid.setAttribute('data-see-native-market', '');
+                grid.before(host);
+            }
+
+            const state = { host, path, kind, controller: new AbortController(), rows: [], selected: new Set(), lastClickedRow: null, loading: false, busy: false };
+            view = state;
+            const heading = marketHeading(host, kind === 'history' ? 'Market history' : kind === 'buyorders' ? 'Buy orders' : 'Sell listings', path);
+            state.status = element('div', '', 'see-status');
+            state.status.setAttribute('role', 'status');
+
+            if (kind === 'history') {
+                historyUI(state);
+            } else {
+                ordersUI(state, heading);
+            }
+
+            host.append(state.status);
+        }
+
+        function matchesItem(row, item) {
+            const path = new URL(row.href, location.origin).pathname;
+            return Number(row.description.appid) === item.appid && [row.description.market_hash_name, row.description.market_bucket_group_id].includes(item.name)
+                || path === `/market/listings/${item.appid}/${encodeURIComponent(item.name)}`;
+        }
+
+        function marketLoaderData() {
+            try {
+                const ssr = unsafeWindow.SSR || JSON.parse(document.getElementById('valve-ssr-data')?.textContent || 'null');
+                return (ssr?.loaderData || []).flatMap(data => {
+                    try {
+                        const parsed = typeof data === 'string' ? JSON.parse(data) : data;
+                        return parsed && typeof parsed === 'object' ? [parsed] : [];
+                    } catch {
+                        return [];
+                    }
+                });
+            } catch {
+                return [];
+            }
+        }
+
+        function itemLoaderData(appid, name) {
+            return marketLoaderData().find(data => (data.myOrders || data.bCommodity != null || data.buckets)
+                && (data.appid == null || Number(data.appid) === appid)
+                && (!data.listingQuery?.strItemName || data.listingQuery.strItemName === name)) || {};
+        }
+
+        function itemBookDetails(appid, name) {
+            const loader = itemLoaderData(appid, name);
+            const description = readMarketSeed().queries.find(query => query.queryKey[0] === 'market' && query.queryKey[1] === 'description'
+                && Number(query.queryKey[2]) === appid && [query.queryKey[3], query.state.data?.market_bucket_group_id].includes(name))?.state.data;
+            return {
+                bookName: loader.initialSelectedBucketID || description?.market_hash_name || (!isGroupName(name) ? name : null),
+                commodity: loader.bCommodity ?? description?.commodity,
+                buckets: (loader.buckets || []).map(bucket => bucket.bucket_id)
+            };
+        }
+
+        function refreshItemBook(state) {
+            if (state.controller.signal.aborted) {
+                return;
+            }
+
+            const details = itemBookDetails(state.item.appid, state.item.name);
+
+            if (details.commodity != null) {
+                state.item.commodity = ![false, 0, '0'].includes(details.commodity);
+            }
+
+            state.item.buckets = details.buckets;
+
+            if (state.item.commodity === false) {
+                state.orderBook = null;
+                state.books.forEach(detachItemBook);
+                state.books = [];
+                state.bookError?.remove();
+                return;
+            }
+
+            state.item.bookName ||= details.bookName;
+            const name = state.item.bookName;
+
+            if (!name || state.requestedBook === name) {
+                return;
+            }
+
+            state.requestedBook = name;
+            const seeded = readMarketSeed().queries.find(query => query.queryKey[0] === 'market' && query.queryKey[1] === 'orderbook'
+                && Number(query.queryKey[2]) === state.item.appid && query.queryKey[3] === name)?.state.data;
+
+            if (seeded) {
+                state.receiveBook(seeded);
+                return;
+            }
+
+            loadOrderBook(state, state.item.appid, name).then(book => state.item.bookName === name && state.receiveBook(book)).catch(error => {
+                if (!state.controller.signal.aborted && state.item.commodity !== false && !state.orderBook) {
+                    state.books.forEach(detachItemBook);
+                    state.books = [];
+                    state.bookError = element('p', `Order book expansion unavailable: ${error.message}`, 'see-status');
+                    state.host.append(state.bookError);
+                }
+            });
+        }
+
+        function marketPriceFormatter(currency, sampleText = '') {
+            const id = Number(currency) >= 2000 ? Number(currency) - 2000 : Number(currency);
+            const format = marketLoaderData().map(data => data.filterConfig?.currency).find(format => Number(format?.eCurrency) === id && typeof format.strSymbol === 'string');
+            const sample = sampleText.match(/^(.*?)(\d(?:[\d.,\p{Z}]*\d)?)(.*?)$/u);
+
+            if (!format && !sample) {
+                const code = currencyCodes[id - 1];
+
+                if (!code) {
+                    return value => `${(Number(value) / 100).toFixed(2)} (${currency})`;
+                }
+
+                const intl = new Intl.NumberFormat('en-US', { style: 'currency', currency: code });
+                return value => intl.format(Number(value) / 100);
+            }
+
+            const decimal = sample?.[2].match(/([.,])(\d{1,2})$/);
+            const digits = format ? format.bWholeUnitsOnly ? 0 : 2 : decimal?.[2].length || 0;
+            const decimalSymbol = format?.strDecimalSymbol ?? decimal?.[1] ?? '.';
+            const thousands = format?.strThousandsSeparator ?? sample?.[2].slice(0, decimal?.index ?? sample[2].length).match(/[^\d]+/)?.[0]
+                ?? new Intl.NumberFormat('en-US').formatToParts(1000).find(part => part.type === 'group')?.value ?? ',';
+            return value => {
+                const [whole, fraction] = (Number(value) / 100).toFixed(digits).split('.');
+                const number = whole.replace(/\B(?=(\d{3})+(?!\d))/g, thousands) + (fraction == null ? '' : decimalSymbol + fraction);
+
+                if (!format) {
+                    return sample[1] + number + sample[3];
+                }
+
+                const space = format.bSpaceForSymbol ? ' ' : '';
+                return format.bSuffixSymbol ? number + space + format.strSymbol : format.strSymbol + space + number;
+            };
+        }
+
+        function renderItemBook(state, book) {
+            const data = state.orderBook;
+
+            if (!data) {
+                return;
+            }
+
+            const compact = data[book.side === 'sell' ? 'rgCompactSellOrders' : 'rgCompactBuyOrders'];
+            const levels = [];
+
+            for (let i = 0; i + 1 < compact.length; i += 2) {
+                levels.push({ price: Number(compact[i]), quantity: Number(compact[i + 1]) });
+            }
+
+            const nativeRows = [...book.source.tBodies[0].rows];
+
+            if (!nativeRows.length) {
+                return;
+            }
+
+            // Steam's summary adds a translated suffix to its price. Compare with
+            // a regular price without depending on the page's language or currency.
+            const priceLabel = row => row.cells[0].textContent.replace(/[\p{N}\p{P}\p{Z}]/gu, '');
+            const summary = nativeRows.length > 1 && priceLabel(nativeRows.at(-1)) !== priceLabel(nativeRows[0]) ? nativeRows.at(-1) : null;
+
+            if (book.summary && book.summary !== summary) {
+                book.summary.removeAttribute('data-see-book-summary-hidden');
+            }
+
+            book.summary = summary;
+            const nativeCount = nativeRows.length - (summary ? 1 : 0);
+            const depth = Math.max(book.depth, nativeCount);
+            const expanded = depth > nativeCount;
+            summary?.toggleAttribute('data-see-book-summary-hidden', expanded);
+            const template = nativeRows[0];
+            const formatPrice = marketPriceFormatter(data.eCurrency, template.cells[0].textContent);
+            const rows = levels.slice(nativeCount, depth).map(level => ({
+                key: `price:${level.price}`,
+                price: level.price,
+                template,
+                values: [formatPrice(level.price), level.quantity.toLocaleString('en-US')]
+            }));
+            const rest = levels.slice(depth);
+
+            if (expanded && rest.length) {
+                rows.push({
+                    key: 'remainder',
+                    template: summary || template,
+                    values: [`${formatPrice(rest[0].price)} or ${book.side === 'sell' ? 'more' : 'less'}`, rest.reduce((sum, level) => sum + level.quantity, 0).toLocaleString('en-US')]
+                });
+            }
+
+            // Native text has a one-shot update animation. Recreating unchanged
+            // rows on every mount/fetch restarts it, so retain rows by price/value.
+            const existing = new Map([...book.body.rows].map(row => [row.dataset.seeBookKey, row]));
+            const keys = new Set(rows.map(row => row.key));
+            // nth-child starts over in our extra tbody. Continue the native
+            // light/dark sequence from its first two rows instead.
+            const backgrounds = [template, nativeRows[1] || template].map(row => getComputedStyle(row).backgroundColor);
+            existing.forEach((row, key) => {
+                if (!keys.has(key)) {
+                    row.remove();
+                }
+            });
+            rows.forEach((entry, index) => {
+                const values = JSON.stringify(entry.values);
+                let row = existing.get(entry.key);
+
+                if (!row || row.dataset.seeBookValues !== values) {
+                    const replacement = itemBookRow(entry.template, ...entry.values);
+                    replacement.dataset.seeBookKey = entry.key;
+                    replacement.dataset.seeBookValues = values;
+
+                    if (entry.price != null) {
+                        replacement.dataset.price = String(entry.price);
+                    } else {
+                        replacement.classList.add('see-book-remainder');
+                    }
+
+                    row?.replaceWith(replacement);
+                    row = replacement;
+                }
+
+                const current = book.body.rows[index];
+
+                if (current !== row) {
+                    book.body.insertBefore(row, current || null);
+                }
+
+                const background = backgrounds[(nativeCount + index) % 2];
+
+                if (row.style.backgroundColor !== background) {
+                    row.style.backgroundColor = background;
+                }
+            });
+            book.expand.disabled = !rest.length;
+            const label = rest.length ? 'Show 5 More Price Levels' : 'All price levels shown';
+
+            if (book.expand.textContent !== label) {
+                book.expand.textContent = label;
+            }
+        }
+
+        function itemBookRow(template, ...values) {
+            const row = template.cloneNode(true);
+            row.removeAttribute('id');
+            row.removeAttribute('data-see-book-summary-hidden');
+            row.querySelectorAll('[id]').forEach(node => node.removeAttribute('id'));
+            values.forEach((value, index) => {
+                const cell = row.cells[index];
+                const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+                let text = walker.nextNode();
+
+                if (text) {
+                    text.textContent = value;
+
+                    while ((text = walker.nextNode())) {
+                        text.textContent = '';
+                    }
+                } else {
+                    cell.append(document.createTextNode(value));
+                }
+            });
+            return row;
+        }
+
+        function detachItemBook(book) {
+            book.body?.remove();
+            book.foot?.remove();
+            book.summary?.removeAttribute('data-see-book-summary-hidden');
+            book.source?.removeAttribute('data-see-orderbook-side');
+        }
+
+        function attachItemTables(state) {
+            // Commodity tables are the only native two-column price/quantity tables.
+            const tables = state.orderBook ? [...document.querySelectorAll('table')].filter(table => !table.closest('.see-modern-market') && table.tHead?.rows[0]?.cells.length === 2 && table.tBodies[0]?.rows[0]?.cells.length === 2) : [];
+            const used = new Set();
+
+            for (const table of tables) {
+                let book = state.books.find(book => book.source === table);
+
+                if (!book) {
+                    const first = table.tBodies[0].rows[0];
+                    const price = numberFromPrice(first.cells[0].textContent);
+                    const quantity = Number(first.cells[1].textContent.replace(/\D/g, ''));
+                    const sides = ['sell', 'buy'];
+                    const side = sides.find(side => {
+                        const levels = state.orderBook?.[side === 'sell' ? 'rgCompactSellOrders' : 'rgCompactBuyOrders'];
+                        return levels && Number(levels[0]) === price && Number(levels[1]) === quantity;
+                    }) || (tables.length === 2 ? sides[tables.indexOf(table)] : 'buy');
+                    book = state.books.find(book => book.side === side);
+
+                    if (!book) {
+                        book = { side, depth: 5 };
+                        state.books.push(book);
+                    } else {
+                        detachItemBook(book);
+                    }
+
+                    book.source = table;
+                    book.body = element('tbody');
+                    book.body.setAttribute('data-see-book-extra', '');
+                    book.foot = element('tfoot');
+                    book.foot.setAttribute('data-see-book-controls', '');
+                    const row = itemBookRow(first, '');
+                    row.deleteCell(1);
+                    const cell = row.cells[0];
+                    cell.colSpan = 2;
+                    book.foot.append(row);
+                    // Preserve the native typography wrappers around the new control.
+                    const content = cell.querySelector(':empty') || cell;
+                    content.replaceChildren();
+                    book.expand = button('Show 5 More Price Levels', () => {
+                        book.depth += 5;
+                        renderItemBook(state, book);
+                    }, content);
+                }
+
+                used.add(book);
+                // Keep Steam's table, header and first rows in place for React.
+                table.dataset.seeOrderbookSide = book.side;
+
+                if (book.body.parentElement !== table || book.foot.parentElement !== table) {
+                    table.append(book.body, book.foot);
+                }
+
+                if (state.orderBook) {
+                    renderItemBook(state, book);
+                }
+            }
+
+            for (const book of state.books) {
+                if (!used.has(book) && !book.source?.isConnected) {
+                    detachItemBook(book);
+                }
+            }
+
+            const nativeOwn = [...document.querySelectorAll('[style*="max-content max-content 1fr"]')].find(node => !node.closest('.see-modern-market') && node.querySelector('button'));
+
+            if (nativeOwn && !state.ownStates.length) {
+                // Client navigation can render new orders without replacing the initial SSR payload.
+                mountItemOrders(state);
+            }
+
+            if (nativeOwn && state.ownStates.length) {
+                const panel = nativeOwn.parentElement;
+                panel.setAttribute('data-see-native-market', '');
+
+                if (panel.nextElementSibling !== state.host) {
+                    panel.after(state.host);
+                }
+            }
+        }
+
+        function mountItemOrders(state, myOrders) {
+            marketHeading(state.host, 'Your orders for this item', state.path);
+
+            for (const [kind, native] of [['activelistings', myOrders?.rgSellOrders], ['buyorders', myOrders?.rgBuyOrders]]) {
+                if (myOrders && !native?.length) {
+                    continue;
+                }
+
+                const section = element('section');
+                const heading = marketHeading(section, kind === 'activelistings' ? 'Your sell listings' : 'Your buy orders');
+                state.host.append(section);
+                const own = { host: section, kind, item: state.item, controller: state.controller, rows: [], selected: new Set(), loading: false, busy: false };
+                own.status = element('div', '', 'see-status');
+                own.status.setAttribute('role', 'status');
+                state.ownStates.push(own);
+                ordersUI(own, heading);
+                section.append(own.status);
+            }
+        }
+
+        function attachItemPage(host) {
+            const anchor = document.querySelector('main') || document.querySelector('body > div');
+
+            if (!anchor) {
+                return false;
+            }
+
+            if (settingsBar.parentElement === anchor) {
+                settingsBar.after(host);
+            } else {
+                anchor.prepend(host);
+            }
+
+            return true;
+        }
+
+        function mountItemPage(path, appid, name) {
+            const host = element('section', null, 'see-modern-market');
+            host.id = 'see-modern-market';
+
+            if (!attachItemPage(host)) {
+                return;
+            }
+
+            const state = { path, host, item: { appid, name, ...itemBookDetails(appid, name) }, controller: new AbortController(), books: [], ownStates: [] };
+            view = state;
+            state.receiveBook = book => {
+                if (!state.controller.signal.aborted && state.item.commodity !== false && book && Array.isArray(book.rgCompactSellOrders) && Array.isArray(book.rgCompactBuyOrders)) {
+                    state.orderBook = book;
+                    state.bookError?.remove();
+                    attachItemTables(state);
+                }
+            };
+            // Reuse Steam's live order-book responses without adding a second polling loop.
+            const originalFetch = unsafeWindow.fetch;
+            const observeFetch = function (...args) {
+                const promise = originalFetch.apply(this, args);
+
+                try {
+                    const url = new URL(typeof args[0] === 'string' || args[0] instanceof URL ? args[0] : args[0].url, location.origin);
+                    const query = JSON.parse(url.searchParams.get('qp') || 'null');
+
+                    if (url.origin === location.origin && url.pathname === '/market/orderbook' && url.searchParams.get('q') === 'Load' && Number(query?.[0]) === appid
+                        && state.item.commodity !== false && typeof query?.[1] === 'string'
+                        && (query[1] === state.item.bookName || state.item.buckets.includes(query[1]) || !state.item.bookName && isGroupName(name))) {
+                        const bookName = query[1];
+                        state.item.bookName = bookName;
+                        state.requestedBook = bookName;
+                        promise.then(response => response.ok && response.clone().json().then(result => {
+                            if (state.item.bookName === bookName && result?.data?.success) {
+                                state.receiveBook(result.data.data);
+                            }
+                        })).catch(() => {});
+                    }
+                } catch {
+                    // Unrelated fetches keep their original behavior.
+                }
+
+                return promise;
+            };
+            unsafeWindow.fetch = observeFetch;
+            state.restoreFetch = () => {
+                if (unsafeWindow.fetch === observeFetch) {
+                    unsafeWindow.fetch = originalFetch;
+                }
+            };
+            const loader = itemLoaderData(appid, name);
+            const myOrders = loader.myOrders;
+
+            if (myOrders?.rgSellOrders?.length || myOrders?.rgBuyOrders?.length) {
+                mountItemOrders(state, myOrders);
+            }
+
+            attachItemTables(state);
+            refreshItemBook(state);
+        }
+
+        injectCss(`
+            [data-see-native-market] { display:none !important; }
+            /* Steam mounts its dialog inside the hidden native listing. Reveal only its ancestor path. */
+            [data-see-native-market]:has(dialog[open]),
+            [data-see-native-market] :has(dialog[open]):not(dialog, dialog *) { display:contents !important; }
+            [data-see-native-market]:has(dialog[open]) > :not(dialog[open], :has(dialog[open])),
+            [data-see-native-market] :has(dialog[open]):not(dialog, dialog *) > :not(dialog[open], :has(dialog[open])) { display:none !important; }
+            #see-modern-market:empty { display:none; }
+            /* Use the market theme without depending on Steam's generated class names. */
+            .see-modern-market {
+                --see-row:var(--color-dull-6, #23262e);
+                --see-control:var(--color-dull-8, #3d4450);
+                --see-text:var(--color-text-body-body, #acb2b8);
+                --see-muted:var(--color-text-body-description, #9a9fa5);
+                --see-title:var(--color-text-body-title, #f1f2f3);
+                container-type:inline-size;
+                box-sizing:border-box;
+                width:100%;
+                min-width:0;
+                color-scheme:dark;
+                color:var(--see-text);
+                font-family:inherit;
+                font-size:var(--text-size-3, 13px);
+                line-height:var(--line-height-3, 17px);
+            }
+            .see-modern-market > .see-heading { margin-top:var(--spacing-3, 12px); }
+            .see-modern-market > section + section { margin-top:var(--spacing-5, 24px); }
+            .see-modern-market .see-visually-hidden { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+            .see-heading, .see-toolbar, .see-summary { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin:0 0 12px; }
+            .see-heading { gap:4px 16px; }
+            .see-modern-market .see-heading h3 { font:inherit; font-size:var(--text-size-4, 15px); line-height:var(--line-height-4, 20px); font-weight:500; color:var(--see-title); margin:0; }
+            .see-totals { display:flex; flex-wrap:wrap; gap:4px 16px; font-variant-numeric:tabular-nums; }
+            .see-totals div:last-child:not(:first-child) { color:var(--see-title); }
+            .see-summary { justify-content:space-between; gap:4px 12px; margin-bottom:4px; }
+            .see-modern-market .see-status { color:var(--see-muted); margin:0; overflow-wrap:anywhere; }
+            .see-modern-market .see-status:empty { display:none; }
+            .see-modern-market .see-status[role=status] { margin-top:8px; }
+            .see-status button { margin-left:8px; }
+
+            .see-modern-market button, .see-modern-market input {
+                box-sizing:border-box;
+                margin:0;
+                font:inherit;
+                color:var(--see-title);
+                height:30px;
+                padding:0 12px;
+                border:0;
+                border-radius:2px;
+                background:var(--see-control);
+            }
+            .see-modern-market button { cursor:pointer; transition:background-color .15s, color .15s; }
+            .see-modern-market button:hover:not(:disabled) { background:var(--color-dull-9, #48505e); color:white; }
+            .see-modern-market button:disabled { opacity:.5; cursor:default; }
+            .see-modern-market input { background:var(--color-dull-2, #0e141b); box-shadow:inset 0 0 0 1px var(--see-control); }
+            .see-modern-market input::placeholder { color:var(--see-muted); }
+            .see-modern-market input[type=search] { flex:1 1 230px; min-width:0; }
+            .see-modern-market input[type=number] { width:76px; }
+            .see-modern-market input[type=checkbox] { width:16px; height:16px; display:block; padding:0; box-shadow:none; accent-color:var(--color-green-9, #a1bf07); cursor:pointer; }
+            .see-modern-market :is(button, input, a):focus-visible { outline:2px solid var(--color-blue-10, #56abff); outline-offset:2px; }
+            .see-modern-market .see-heading button, .see-orders th button { height:auto; padding:0; background:none; color:inherit; }
+            .see-modern-market .see-heading button { margin-inline-start:auto; color:var(--see-title); }
+            .see-modern-market .see-heading button:hover:not(:disabled), .see-modern-market th button:hover:not(:disabled) { background:none; text-decoration:underline; }
+
+            .see-table-wrap { overflow-x:auto; }
+            .see-table { width:100%; border-collapse:separate; border-spacing:0; text-align:start; color:inherit; font:inherit; }
+            .see-table th, .see-table td { vertical-align:middle; padding:8px 16px; text-align:start; }
+            .see-table th { white-space:nowrap; font-weight:400; padding-block:4px 0; }
+            .see-table tbody tr { background-color:var(--see-row); }
+            .see-table tbody tr:hover { background-color:var(--color-dull-7, #2d323d); }
+            .see-table td[colspan] { text-align:center; padding:20px; }
+            .see-table .see-item { width:100%; max-width:0; min-width:200px; }
+            .see-item-content { display:flex; align-items:center; gap:var(--spacing-3, 12px); min-height:44px; }
+            .see-item-image { display:block; width:44px; height:44px; flex:none; object-fit:contain; }
+            .see-item-text { min-width:0; }
+            .see-item-text a { color:var(--color-text-body-subtitle, #d6d9dc); font-size:var(--text-size-4, 15px); line-height:var(--line-height-4, 20px); font-weight:var(--font-weight-heavy, 700); text-decoration:none; overflow-wrap:anywhere; }
+            .see-item-text a:hover { text-decoration:underline; }
+            .see-item-text small { display:block; color:var(--see-muted); font:inherit; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+
+            .see-orders { border-spacing:0 var(--spacing-2, 8px); }
+            .see-orders :is(th, td):first-child:not([colspan]) { padding-inline:12px 0; }
+            .see-orders :is(th, td):last-child:not([colspan]) { padding-inline-end:12px; }
+            .see-orders th[aria-sort=ascending] button::after { content:' ▲'; }
+            .see-orders th[aria-sort=descending] button::after { content:' ▼'; }
+            .see-orders th[aria-sort]:not([aria-sort=none]) button { color:var(--see-title); }
+            .see-orders tbody tr {
+                --see-border:color-mix(in srgb, var(--see-item-color, #505050) 40%, transparent);
+                background-image:radial-gradient(120px 80% at -75px 50%, var(--see-border), transparent);
+                outline:1px solid var(--see-border);
+                outline-offset:-1px;
+                transition:background-color .15s, outline-color .15s;
+            }
+            .see-orders tbody tr:is(:hover, :focus-within) { outline-color:var(--see-item-color, #505050); }
+            .see-orders tbody tr:has(:checked) { background-color:color-mix(in srgb, var(--color-green-9, #a1bf07) 9%, var(--see-row)); outline-color:var(--color-green-11, #9dc473); }
+            .see-table td[data-label] { white-space:nowrap; }
+            .see-orders .see-ask { font-weight:var(--font-weight-heavy, 700); }
+            .see-ask small { color:var(--see-text); margin-inline-start:4px; font-size:inherit; font-weight:400; }
+            .see-orders [data-see-price-rating=overpriced] { color:#ff9592; }
+            .see-orders [data-see-price-rating=underpriced] { color:#f5e147; }
+            .see-orders [data-see-price-rating=fair] { color:#9dc473; }
+            .see-orders [data-see-price-rating=unchecked] { color:#70b8ff; }
+            .see-orders [data-see-price-rating=unavailable] { color:#9a9fa5; }
+            .see-orders [data-see-price-rating=skipped] { color:#ba73c4; }
+            .see-price-status [data-see-price-rating=overpriced] { color:#ff9592; }
+            .see-price-status [data-see-price-rating=underpriced] { color:#f5e147; }
+            .see-price-status [data-see-price-rating=fair] { color:#9dc473; }
+            .see-price-status [data-see-price-rating=skipped] { color:#ba73c4; }
+            .see-modern-market .see-row-action { display:grid; place-items:center; width:30px; padding:0; color:white; }
+            .see-row-action::before { content:''; width:14px; height:14px; background:currentColor; }
+            .see-modify::before { clip-path:polygon(7% 72%, 66% 13%, 87% 34%, 28% 93%, 7% 93%, 7% 72%, 73% 6%, 81% 0, 100% 19%, 94% 27%, 73% 6%); }
+            .see-cancel::before { clip-path:polygon(20% 9%, 50% 39%, 80% 9%, 91% 20%, 61% 50%, 91% 80%, 80% 91%, 50% 61%, 20% 91%, 9% 80%, 39% 50%, 9% 20%); }
+
+            .see-history tr + tr td { border-top:1px solid var(--see-control); }
+            .see-history td:first-child { padding-inline-start:12px; }
+            .see-history td:last-child { padding-inline-end:24px; }
+            .see-history td:not(.see-item) { white-space:nowrap; }
+            .see-history td[data-label]::before { content:attr(data-label); }
+            .see-history td[data-label]::before, .see-history td > span { display:block; color:var(--see-muted); }
+            .see-history .see-item-content::before { font-size:22px; font-weight:500; width:16px; margin-inline-end:20px; flex:none; }
+            .see-purchased .see-item-content::before { content:'+'; color:var(--color-green-9, #a1bf07); }
+            .see-sold .see-item-content::before { content:'−'; color:var(--color-red-9, #e5484d); }
+            .see-history-search label { display:flex; flex-direction:column; gap:4px; }
+            .see-history-search label:first-child { flex:1 1 230px; min-width:0; }
+            .see-history-search label input[type=search] { flex:none; }
+            .see-history-search button { align-self:end; }
+            .see-history-pagination { margin-top:12px; }
+            .see-history-pagination button { min-width:30px; padding:0 8px; }
+            .see-history-pagination span:last-child { margin-inline-start:auto; }
+            .see-modern-market .see-history-pagination [aria-current=page] { background:var(--color-dull-10, #67707b); color:white; opacity:1; font-weight:700; }
+
+            /* Item pages can be much narrower than the viewport. Keep the sort buttons
+               above the rows and repeat their labels beside the values on small screens. */
+            @container (max-width: 800px) {
+                .see-heading .see-totals { order:1; width:100%; }
+                .see-modern-market .see-toolbar > input[type=search] { flex-basis:100%; }
+                .see-history-search label:first-child { flex-basis:100%; }
+                :is(.see-orders, .see-history), .see-orders thead, .see-history tbody { display:block; }
+                .see-orders thead tr { display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; padding:12px; }
+                .see-orders thead th, .see-orders thead th:first-child:not([colspan]) { padding:0; }
+                .see-orders thead th:last-child { position:absolute; }
+                .see-orders tbody { display:grid; gap:8px; }
+                .see-table:is(.see-orders, .see-history) tbody tr { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:8px; padding:10px 12px; }
+                .see-table:is(.see-orders, .see-history) tbody tr td:not([colspan]) { padding:0; white-space:normal; overflow-wrap:anywhere; }
+                .see-table .see-item, .see-table td[colspan] { grid-column:1 / -1; width:auto; min-width:0; max-width:none; }
+                .see-item-text small { white-space:normal; }
+                .see-orders .see-item { grid-row:1; margin-inline:28px 40px; }
+                .see-orders tbody td:first-child:not([colspan]) { grid-area:1 / 1; align-self:center; justify-self:start; }
+                .see-orders tbody td:last-child:not([colspan]) { grid-area:1 / 3; align-self:center; justify-self:end; }
+                .see-orders td[data-label]::before { content:attr(data-label); display:block; color:var(--see-muted); font-weight:400; }
+                .see-history tr + tr { border-top:1px solid var(--see-control); }
+                .see-history tr + tr td { border:0; }
+                .see-history .see-item-content::before { margin:0; }
+            }
+            @container (max-width: 560px) {
+                .see-order-controls { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); }
+                .see-order-controls button { height:auto; min-height:30px; padding:4px 8px; }
+                .see-order-controls input { grid-column:1 / -1; }
+                .see-ask small { display:block; margin:0; }
+            }
+            [data-see-book-summary-hidden] { display:none !important; }
+            [data-see-book-controls] button { all:unset; display:block; box-sizing:border-box; width:100%; color:inherit; font:inherit; text-align:center; cursor:pointer; }
+            [data-see-book-controls] button:disabled { cursor:default; }
+            [data-see-book-controls] button:focus-visible { outline:1px solid currentColor; outline-offset:2px; }
+            .see-market-dialog { color:var(--see-title); background:var(--color-dull-4, #171d25); border:1px solid var(--see-control); border-radius:4px; max-width:560px; padding:24px; }
+            .see-market-dialog::backdrop { background:#000a; }
+            .see-reprice-dialog { max-width:min(1100px, 90vw); max-height:85vh; }
+            .see-market-dialog input { display:block; width:150px !important; margin-top:8px; }
+            .see-reprice-dialog .see-table { border-spacing:0 4px; }
+            .see-reprice-dialog .see-table td:not(:first-child, :last-child) { white-space:nowrap; }
+            .see-reprice-dialog .see-toolbar { margin:12px 0 0; }
+        `);
+        const currentMarketPath = () => location.pathname.replace(/\/+$/, '');
+        const observer = new MutationObserver(records => {
+            if (records.every(record => record.target.nodeType === 1 && record.target.closest('.see-modern-market, #see-market-settings, .see-settings-dialog, [data-see-book-extra], [data-see-book-controls]'))) {
+                return;
+            }
+
+            const path = currentMarketPath();
+
+            if (view?.path === path && view.host.isConnected && !view.item) {
+                if (view.home) {
+                    if (!view.homeGroup?.active) {
+                        homeOrderPanels().forEach(panel => panel.node.setAttribute('data-see-native-market', ''));
+                    }
+                } else {
+                    const grid = nativeMarketGrids().find(grid => grid.kind === view.kind)?.node;
+                    grid?.setAttribute('data-see-native-market', '');
+                }
+
+                return;
+            }
+
+            clearTimeout(scheduled);
+            scheduled = setTimeout(mount, 50);
+        });
+        observer.observe(document.body, { childList: true, subtree: true });
+        const mountIfNeeded = () => {
+            const path = currentMarketPath();
+
+            if (!view || view.path !== path || !view.host.isConnected) {
+                mount();
+            }
+        };
+        const timer = setInterval(mountIfNeeded, 1000);
+        addEventListener('popstate', mount);
+        addEventListener('load', mount);
+        addEventListener('pagehide', event => {
+            if (event.persisted) {
+                return;
+            }
+
+            cleanup();
+            appController.abort();
+            settingsBar?.remove();
+            document.querySelector('.see-settings-dialog')?.remove();
+            observer.disconnect();
+            clearInterval(timer);
+            clearTimeout(scheduled);
+            removeEventListener('popstate', mount);
+            removeEventListener('load', mount);
+        });
+        mount();
+    }
+    //#endregion Modern market
+
     const PAGE_TRADEOFFER = 2;
     const PAGE_INVENTORY = 3;
 
     const COLOR_ERROR = '#8A4243';
     const COLOR_SUCCESS = '#407736';
     const COLOR_PENDING = '#908F44';
-    const COLOR_PRICE_FAIR = '#496424';
-    const COLOR_PRICE_CHEAP = '#837433';
-    const COLOR_PRICE_EXPENSIVE = '#813030';
-    const COLOR_PRICE_NOT_CHECKED = '#26566c';
 
     const ERROR_SUCCESS = null;
     const ERROR_FAILED = 1;
     const ERROR_DATA = 2;
 
-    const marketLists = [];
     let totalNumberOfProcessedQueueItems = 0;
     let totalNumberOfQueuedItems = 0;
     let totalPriceWithFeesOnMarket = 0;
@@ -62,19 +3515,11 @@
 
     const enableConsoleLog = false;
 
-    const country = typeof unsafeWindow.g_strCountryCode !== 'undefined' ? unsafeWindow.g_strCountryCode : undefined;
     const isLoggedIn = typeof unsafeWindow.g_rgWalletInfo !== 'undefined' && unsafeWindow.g_rgWalletInfo != null || typeof unsafeWindow.g_bLoggedIn !== 'undefined' && unsafeWindow.g_bLoggedIn;
 
-    const currentPage = window.location.href.includes('.com/market')
-        ? window.location.href.includes('market/listings')
-            ? PAGE_MARKET_LISTING
-            : PAGE_MARKET
-        : window.location.href.includes('.com/tradeoffer')
-            ? PAGE_TRADEOFFER
-            : PAGE_INVENTORY;
+    const currentPage = window.location.href.includes('.com/tradeoffer') ? PAGE_TRADEOFFER : PAGE_INVENTORY;
 
     const market = new SteamMarket(
-        unsafeWindow.g_rgAppContextData,
         getInventoryUrl(),
         isLoggedIn ? unsafeWindow.g_rgWalletInfo : undefined
     );
@@ -118,11 +3563,10 @@
     // Check if the current currency uses round for fees.
     const useRound = CURRENCY_CODES_TO_ROUND.includes(currencyCode);
 
-    function SteamMarket(appContext, inventoryUrl, walletInfo) {
-        this.appContext = appContext;
-        this.inventoryUrl = inventoryUrl;
+    function SteamMarket(inventoryUrl, walletInfo) {
         this.walletInfo = walletInfo;
         this.inventoryUrlBase = inventoryUrl.replace('/inventory/json', '');
+
         if (!this.inventoryUrlBase.endsWith('/')) {
             this.inventoryUrlBase += '/';
         }
@@ -166,22 +3610,10 @@
 
             dataType: options.responseType,
 
-            /**
-             *
-             * @param {*} data - parsed response data, if the request was successful.
-             * @param {string} statusText - one of `success`, `notmodified`, `nocontent`.
-             * @param {XMLHttpRequest} xhr - XMLHttpRequest object with additional jQuery properties.
-             */
             success: function (data, statusText, xhr) {
                 setTimeout(() => callback(null, data), 0);
             },
 
-            /**
-             *
-             * @param {XMLHttpRequest} xhr - XMLHttpRequest object with additional jQuery properties.
-             * @param {string} statusText - one of `error`, `abort`, `timeout` or `parsererror`.
-             * @param {string} httpErrorText - textual portion of the HTTP status, in context of HTTP/2 it may be empty string.
-             */
             error: (xhr, statusText, httpErrorText) => {
                 const error = new Error(`Request failed with status ${xhr.status || 0} (${statusText === 'error' ? 'http error' : statusText})`);
 
@@ -194,14 +3626,11 @@
                 setTimeout(() => callback(error, null), 0);
             },
 
-            /**
-             * @param {XMLHttpRequest} xhr - XMLHttpRequest object with additional jQuery properties.
-             * @param {string} statusText - one of `success`, `notmodified`, `nocontent`, `error`, `timeout`, `abort`, or `parsererror`.
-             */
             complete: (xhr, statusText) => {
                 let delay = 300; // Short delay to avoid hammering the server.
 
                 // Slow down market requests to avoid hitting the rate limits.
+
                 if (url.startsWith('https://steamcommunity.com/market/')) {
                     delay = 1000;
                 }
@@ -233,6 +3662,35 @@
         });
     };
 
+    // Shared async.queue plumbing for the item and inventory price queues.
+    function makePriceQueue(worker, getIgnoreErrors, countFailures) {
+        const queue = async.queue((item, next) => {
+            worker(item, getIgnoreErrors(item), (success, cached) => {
+                if (success) {
+                    setTimeout(() => next(), cached ? 0 : getRandomInt(1000, 1500));
+                    return;
+                }
+
+                // Retry once with ignoreErrors so one bad item cannot block the queue.
+                if (!item.ignoreErrors) {
+                    item.ignoreErrors = true;
+                    queue.push(item);
+                }
+
+                if (countFailures) {
+                    numberOfFailedRequests++;
+                }
+
+                const delay = numberOfFailedRequests > 1 ? getRandomInt(30000, 45000) : getRandomInt(1000, 1500);
+                numberOfFailedRequests = numberOfFailedRequests > 3 ? 0 : numberOfFailedRequests;
+
+                setTimeout(() => next(), cached ? 0 : delay);
+            });
+        }, 1);
+
+        return queue;
+    }
+
     function getInventoryUrl() {
         if (unsafeWindow.g_strInventoryLoadURL) {
             return unsafeWindow.g_strInventoryLoadURL;
@@ -253,86 +3711,8 @@
         return `${profileUrl.replace(/\/$/, '')}/inventory/json/`;
     }
 
-    //#region Settings
-    const SETTING_MIN_NORMAL_PRICE = 'SETTING_MIN_NORMAL_PRICE';
-    const SETTING_MAX_NORMAL_PRICE = 'SETTING_MAX_NORMAL_PRICE';
-    const SETTING_MIN_FOIL_PRICE = 'SETTING_MIN_FOIL_PRICE';
-    const SETTING_MAX_FOIL_PRICE = 'SETTING_MAX_FOIL_PRICE';
-    const SETTING_MIN_MISC_PRICE = 'SETTING_MIN_MISC_PRICE';
-    const SETTING_MAX_MISC_PRICE = 'SETTING_MAX_MISC_PRICE';
-    const SETTING_PRICE_OFFSET = 'SETTING_PRICE_OFFSET';
-    const SETTING_PRICE_MIN_CHECK_PRICE = 'SETTING_PRICE_MIN_CHECK_PRICE';
-    const SETTING_PRICE_MIN_LIST_PRICE = 'SETTING_PRICE_MIN_LIST_PRICE';
-    const SETTING_PRICE_ALGORITHM = 'SETTING_PRICE_ALGORITHM';
-    const SETTING_PRICE_IGNORE_LOWEST_Q = 'SETTING_PRICE_IGNORE_LOWEST_Q';
-    const SETTING_PRICE_HISTORY_HOURS = 'SETTING_PRICE_HISTORY_HOURS';
-    const SETTING_INVENTORY_PRICE_LABELS = 'SETTING_INVENTORY_PRICE_LABELS';
-    const SETTING_TRADEOFFER_PRICE_LABELS = 'SETTING_TRADEOFFER_PRICE_LABELS';
-    const SETTING_QUICK_SELL_BUTTONS = 'SETTING_QUICK_SELL_BUTTONS';
-    const SETTING_LAST_CACHE = 'SETTING_LAST_CACHE';
-    const SETTING_RELIST_AUTOMATICALLY = 'SETTING_RELIST_AUTOMATICALLY';
-
-    const settingDefaults = {
-        SETTING_MIN_NORMAL_PRICE: 0.05,
-        SETTING_MAX_NORMAL_PRICE: 2.50,
-        SETTING_MIN_FOIL_PRICE: 0.15,
-        SETTING_MAX_FOIL_PRICE: 10,
-        SETTING_MIN_MISC_PRICE: 0.05,
-        SETTING_MAX_MISC_PRICE: 10,
-        SETTING_PRICE_OFFSET: 0.00,
-        SETTING_PRICE_MIN_CHECK_PRICE: 0.00,
-        SETTING_PRICE_MIN_LIST_PRICE: 0.03,
-        SETTING_PRICE_ALGORITHM: 1,
-        SETTING_PRICE_IGNORE_LOWEST_Q: 1,
-        SETTING_PRICE_HISTORY_HOURS: 12,
-        SETTING_INVENTORY_PRICE_LABELS: 1,
-        SETTING_TRADEOFFER_PRICE_LABELS: 1,
-        SETTING_QUICK_SELL_BUTTONS: 1,
-        SETTING_LAST_CACHE: 0,
-        SETTING_RELIST_AUTOMATICALLY: 0
-    };
-
-    function getSettingWithDefault(name) {
-        return getLocalStorageItem(name) || (name in settingDefaults ? settingDefaults[name] : null);
-    }
-
-    function setSetting(name, value) {
-        setLocalStorageItem(name, value);
-    }
-    //#endregion
 
     //#region Storage
-
-    const storagePersistent = localforage.createInstance({
-        name: 'see_persistent'
-    });
-
-    let storageSession;
-
-    const currentUrl = new URL(window.location.href);
-    const noCache = currentUrl.searchParams.get('no-cache') != null;
-
-    // This does not work the same as the 'normal' session storage because opening a new browser session/tab will clear the cache.
-    // For this reason, a rolling cache is used.
-    if (getSessionStorageItem('SESSION') == null || noCache) {
-        let lastCache = getSettingWithDefault(SETTING_LAST_CACHE);
-        if (lastCache > 5) {
-            lastCache = 0;
-        }
-
-        setSetting(SETTING_LAST_CACHE, lastCache + 1);
-
-        storageSession = localforage.createInstance({
-            name: `see_session_${lastCache}`
-        });
-
-        storageSession.clear(); // Clear any previous data.
-        setSessionStorageItem('SESSION', lastCache);
-    } else {
-        storageSession = localforage.createInstance({
-            name: `see_session_${getSessionStorageItem('SESSION')}`
-        });
-    }
 
     function getLocalStorageItem(name) {
         try {
@@ -378,166 +3758,36 @@
         return unsafeWindow.v_currencyformat(valueInCents, currencyCode, currencyCountry);
     }
 
-    function getPriceInformationFromItem(item) {
-        const isTradingCard = getIsTradingCard(item);
-        const isFoilTradingCard = getIsFoilTradingCard(item);
-        return getPriceInformation(isTradingCard, isFoilTradingCard);
+    // Maps an item to its configured minimum and maximum sell price, before fees.
+    function getPriceLimits(item) {
+        const category = getIsTradingCard(item) ? getIsFoilTradingCard(item) ? 'FOIL' : 'NORMAL' : 'MISC';
+        const minimum = Math.round(Number(getSettingWithDefault(`SETTING_MIN_${category}_PRICE`)) * 100);
+        const maximum = Math.round(Number(getSettingWithDefault(`SETTING_MAX_${category}_PRICE`)) * 100);
+
+        return { minimum: market.getPriceBeforeFees(minimum), maximum: market.getPriceBeforeFees(maximum) };
     }
 
-    function getPriceInformation(isTradingCard, isFoilTradingCard) {
-        let maxPrice = 0;
-        let minPrice = 0;
+    // Calculate the sell price (before fees) from the history and the order book,
+    // using the same shared calculateMarketReference logic as the modern market.
+    // applyOffset specifies whether the price offset should be applied.
+    function calculateSellPrice(history, orderbook, applyOffset, limits) {
+        const offset = applyOffset ? Math.round(Number(getSettingWithDefault(SETTING_PRICE_OFFSET)) * 100) : 0;
 
-        if (!isTradingCard) {
-            maxPrice = getSettingWithDefault(SETTING_MAX_MISC_PRICE);
-            minPrice = getSettingWithDefault(SETTING_MIN_MISC_PRICE);
-        } else {
-            maxPrice = isFoilTradingCard
-                ? getSettingWithDefault(SETTING_MAX_FOIL_PRICE)
-                : getSettingWithDefault(SETTING_MAX_NORMAL_PRICE);
-            minPrice = isFoilTradingCard
-                ? getSettingWithDefault(SETTING_MIN_FOIL_PRICE)
-                : getSettingWithDefault(SETTING_MIN_NORMAL_PRICE);
-        }
-
-        maxPrice = maxPrice * 100.0;
-        minPrice = minPrice * 100.0;
-
-        const maxPriceBeforeFees = market.getPriceBeforeFees(maxPrice);
-        const minPriceBeforeFees = market.getPriceBeforeFees(minPrice);
-
-        return {
-            maxPrice,
-            minPrice,
-            maxPriceBeforeFees,
-            minPriceBeforeFees
-        };
-    }
-
-    // Calculates the average history price, before the fee.
-    function calculateAverageHistoryPriceBeforeFees(history) {
-        let highest = 0;
-        let total = 0;
-
-        if (history != null) {
-            // Highest average price in the last xx hours.
-            const timeAgo = Date.now() - getSettingWithDefault(SETTING_PRICE_HISTORY_HOURS) * 60 * 60 * 1000;
-
-            history.forEach((historyItem) => {
-                const d = new Date(historyItem[0]);
-                if (d.getTime() > timeAgo) {
-                    highest += historyItem[1] * historyItem[2];
-                    total += historyItem[2];
-                }
-            });
-        }
-
-        if (total == 0) {
-            return 0;
-        }
-
-        highest = Math.floor(highest / total);
-        return market.getPriceBeforeFees(highest);
-    }
-
-    // Calculates the listing price, before the fee.
-    function calculateListingPriceBeforeFees(orderbook) {
-        if (typeof orderbook === 'undefined' ||
-            orderbook == null ||
-            orderbook.lowest_sell_order == null ||
-            orderbook.sell_order_graph == null) {
-            return 0;
-        }
-
-        let listingPrice = market.getPriceBeforeFees(orderbook.lowest_sell_order);
-
-        const shouldIgnoreLowestListingOnLowQuantity = getSettingWithDefault(SETTING_PRICE_IGNORE_LOWEST_Q) == 1;
-
-        if (shouldIgnoreLowestListingOnLowQuantity && orderbook.sell_order_graph.length >= 2) {
-            const listingPrice2ndLowest = market.getPriceBeforeFees(orderbook.sell_order_graph[1][0] * 100);
-
-            if (listingPrice2ndLowest > listingPrice) {
-                const numberOfListingsLowest = orderbook.sell_order_graph[0][1];
-                const numberOfListings2ndLowest = orderbook.sell_order_graph[1][1];
-
-                const percentageLower = 100 * (numberOfListingsLowest / numberOfListings2ndLowest);
-
-                // The percentage should change based on the quantity (for example, 1200 listings vs 5, or 1 vs 25).
-                if (numberOfListings2ndLowest >= 1000 && percentageLower <= 5) {
-                    listingPrice = listingPrice2ndLowest;
-                } else if (numberOfListings2ndLowest < 1000 && percentageLower <= 10) {
-                    listingPrice = listingPrice2ndLowest;
-                } else if (numberOfListings2ndLowest < 100 && percentageLower <= 15) {
-                    listingPrice = listingPrice2ndLowest;
-                } else if (numberOfListings2ndLowest < 50 && percentageLower <= 20) {
-                    listingPrice = listingPrice2ndLowest;
-                } else if (numberOfListings2ndLowest < 25 && percentageLower <= 25) {
-                    listingPrice = listingPrice2ndLowest;
-                } else if (numberOfListings2ndLowest < 10 && percentageLower <= 30) {
-                    listingPrice = listingPrice2ndLowest;
-                }
+        return calculateMarketReference(history, orderbook, {
+            hours: Number(getSettingWithDefault(SETTING_PRICE_HISTORY_HOURS)),
+            ignoreLowest: getSettingWithDefault(SETTING_PRICE_IGNORE_LOWEST_Q) == 1,
+            algorithm: Number(getSettingWithDefault(SETTING_PRICE_ALGORITHM)),
+            minimum: limits.minimum,
+            maximum: limits.maximum
+        }, (price) => market.getPriceBeforeFees(price), Date.now(), (seller) => {
+            if (!offset) {
+                return seller;
             }
-        }
 
-        return listingPrice;
-    }
-
-    function calculateBuyOrderPriceBeforeFees(orderbook) {
-        if (typeof orderbook === 'undefined') {
-            return 0;
-        }
-
-        return market.getPriceBeforeFees(orderbook.highest_buy_order);
-    }
-
-    // Calculate the sell price based on the history and listings.
-    // applyOffset specifies whether the price offset should be applied when the listings are used to determine the price.
-    function calculateSellPriceBeforeFees(history, orderbook, applyOffset, minPriceBeforeFees, maxPriceBeforeFees) {
-        const historyPrice = calculateAverageHistoryPriceBeforeFees(history);
-        const listingPrice = calculateListingPriceBeforeFees(orderbook);
-        const buyPrice = calculateBuyOrderPriceBeforeFees(orderbook);
-
-        const shouldUseAverage = getSettingWithDefault(SETTING_PRICE_ALGORITHM) == 1;
-        const shouldUseBuyOrder = getSettingWithDefault(SETTING_PRICE_ALGORITHM) == 3;
-        const shouldUseHistory = getSettingWithDefault(SETTING_PRICE_ALGORITHM) == 4;
-
-        // If the highest average price is lower than the first listing, return the offset + that listing.
-        // Otherwise, use the highest average price instead.
-        let calculatedPrice = 0;
-        if (shouldUseBuyOrder && buyPrice !== -2) {
-            calculatedPrice = buyPrice;
-        } else if ((historyPrice < listingPrice || !shouldUseAverage) && !shouldUseHistory) {
-            calculatedPrice = listingPrice;
-        } else {
-            calculatedPrice = historyPrice;
-        }
-
-        let changedToMax = false;
-        // List for the maximum price if there are no listings yet.
-        if (calculatedPrice == 0) {
-            calculatedPrice = maxPriceBeforeFees;
-            changedToMax = true;
-        }
-
-
-        // Apply the offset to the calculated price, but only if the price wasn't changed to the max (as otherwise it's impossible to list for this price).
-        if (!changedToMax && applyOffset) {
-            calculatedPrice = calculatedPrice + getSettingWithDefault(SETTING_PRICE_OFFSET) * 100;
-        }
-
-
-        // Keep our minimum and maximum in mind.
-        calculatedPrice = clamp(calculatedPrice, minPriceBeforeFees, maxPriceBeforeFees);
-
-        // In case there's a buy order higher than the calculated price.
-        if (!shouldUseHistory && typeof orderbook !== 'undefined' && orderbook != null && orderbook.highest_buy_order != null) {
-            const buyOrderPrice = market.getPriceBeforeFees(orderbook.highest_buy_order);
-            if (buyOrderPrice > calculatedPrice) {
-                calculatedPrice = buyOrderPrice;
-            }
-        }
-
-        return calculatedPrice;
+            // The offset is in buyer-paid currency units, not seller proceeds.
+            const ask = Math.min(market.getPriceIncludingFees(seller) + offset, market.getPriceIncludingFees(limits.maximum));
+            return ask > 0 ? market.getPriceBeforeFees(ask) : 0;
+        });
     }
     //#endregion
 
@@ -555,9 +3805,6 @@
         return str.length < max ? padLeftZero(`0${str}`, max) : str;
     }
 
-    function replaceNonNumbers(str) {
-        return str.replace(/\D/g, '');
-    }
     //#endregion
 
     //#region Steam Market
@@ -583,36 +3830,6 @@
         request(url, options, callback);
     };
 
-    // Removes an item.
-    // Item is the unique item id.
-    SteamMarket.prototype.removeListing = function (item, isBuyOrder, callback /*err, data*/) {
-        const url = isBuyOrder
-            ? `${window.location.origin}/market/cancelbuyorder/`
-            : `${window.location.origin}/market/removelisting/${item}`;
-
-        const options = {
-            method: 'POST',
-            data: {
-                sessionid: readCookie('sessionid'),
-                ...(isBuyOrder ? { buy_orderid: item } : {})
-            },
-            responseType: 'json'
-        };
-
-        request(
-            url,
-            options,
-            (error, data) => {
-                if (error) {
-                    callback(ERROR_FAILED);
-                    return;
-                }
-
-                callback(ERROR_SUCCESS, data);
-            }
-        );
-    };
-
     // Get the price history for an item.
     //
     // PriceHistory is an array of prices in the form [data, price, number sold].
@@ -629,6 +3846,7 @@
 
         try {
             const market_name = getMarketHashName(item);
+
             if (market_name == null) {
                 callback(ERROR_FAILED);
                 return;
@@ -705,13 +3923,6 @@
         } catch {
             return callback(ERROR_FAILED);
         }
-        //http://steamcommunity.com/auction/ajaxgetgoovalueforitemtype/?appid=582980&item_type=18&border_color=0
-        // OR
-        //http://steamcommunity.com/my/ajaxgetgoovalue/?sessionid=xyz&appid=535690&assetid=4830605461&contextid=6
-        //sessionid=xyz
-        //appid = 535690
-        //assetid = 4830605461
-        //contextid = 6
     };
 
 
@@ -747,13 +3958,6 @@
         } catch {
             return callback(ERROR_FAILED);
         }
-
-        //sessionid = xyz
-        //appid = 535690
-        //assetid = 4830605461
-        //contextid = 6
-        //goo_value_expected = 10
-        //http://steamcommunity.com/my/ajaxgrindintogoo/
     };
 
 
@@ -787,11 +3991,6 @@
         } catch {
             return callback(ERROR_FAILED);
         }
-
-        //sessionid = xyz
-        //appid = 535690
-        //communityitemid = 4830605461
-        //http://steamcommunity.com/my/ajaxunpackbooster/
     };
 
     // Get the current price history for an item.
@@ -836,54 +4035,19 @@
         );
     };
 
-    function buildOrderBook(data) {
+    function readOrderBook(data) {
         if (!data || !data.success || !data.data) {
             return null;
         }
 
-        const orderBook = data.data;
-
-        const buildGraph = (compactOrders) => {
-            const graph = [];
-
-            if (!Array.isArray(compactOrders)) {
-                return graph;
-            }
-
-            for (let i = 0; i < compactOrders.length; i += 2) {
-                const price = parseInt(compactOrders[i], 10);
-                const quantity = parseInt(compactOrders[i + 1], 10);
-
-                if (isNaN(price) || isNaN(quantity)) {
-                    continue;
-                }
-
-                graph.push([
-                    price / 100,
-                    quantity,
-                    ''
-                ]);
-            }
-
-            return graph;
-        };
-
-        return {
-            success: 1,
-            highest_buy_order: orderBook.amtMaxBuyOrder != null ? parseInt(orderBook.amtMaxBuyOrder, 10) : 0,
-            lowest_sell_order: orderBook.amtMinSellOrder != null ? parseInt(orderBook.amtMinSellOrder, 10) : 0,
-            buy_order_graph: buildGraph(orderBook.rgCompactBuyOrders),
-            sell_order_graph: buildGraph(orderBook.rgCompactSellOrders),
-            cBuyOrders: orderBook.cBuyOrders,
-            cSellOrders: orderBook.cSellOrders,
-            eCurrency: orderBook.eCurrency
-        };
+        return data.data;
     }
 
-    // Get the order book for this item in the market, with more information.
+    // Get the order book for this item in the market.
     SteamMarket.prototype.getOrderBook = function (item, cache, callback) {
         try {
             const market_name = getMarketHashName(item);
+
             if (market_name == null) {
                 callback(ERROR_FAILED);
                 return;
@@ -892,7 +4056,7 @@
             const appid = item.appid;
 
             if (cache) {
-                const storage_hash = `orderbook_${appid}+${market_name}`;
+                const storage_hash = `orderbook_v2_${appid}+${market_name}`;
                 storageSession.getItem(storage_hash).
                     then((value) => {
                         if (value != null) {
@@ -935,14 +4099,15 @@
                     return;
                 }
 
-                const orderbook = buildOrderBook(data?.data);
+                const orderbook = readOrderBook(data?.data);
+
                 if (orderbook == null) {
                     callback(ERROR_DATA, null);
                     return;
                 }
 
                 // Store the order book in the session storage.
-                const storage_hash = `orderbook_${item.appid}+${market_name}`;
+                const storage_hash = `orderbook_v2_${item.appid}+${market_name}`;
                 storageSession.setItem(storage_hash, orderbook);
 
                 callback(ERROR_SUCCESS, orderbook, false);
@@ -979,6 +4144,7 @@
     // Calculate the buyer price from the seller price
     SteamMarket.prototype.getPriceIncludingFees = function (price, item) {
         let publisherFee = -1;
+
         if (item != null) {
             if (item.market_fee != null) {
                 publisherFee = item.market_fee;
@@ -986,6 +4152,7 @@
                 publisherFee = item.description.market_fee;
             }
         }
+
         if (publisherFee == -1) {
             if (this.walletInfo != null) {
                 publisherFee = this.walletInfo['wallet_publisher_fee_percent_default'];
@@ -1025,29 +4192,17 @@
         return null;
     }
 
+    function getItemTags(item) {
+        return item?.tags ?? item?.description?.tags ?? null;
+    }
+
+    function hasTag(item, category, internalName) {
+        return (getItemTags(item) || []).some((tag) => tag.category == category && tag.internal_name == internalName);
+    }
+
     function getIsCrate(item) {
-        if (item == null) {
-            return false;
-        }
         // This is available on the inventory page.
-        const tags = item.tags != null
-            ? item.tags
-            : item.description != null && item.description.tags != null
-                ? item.description.tags
-                : null;
-        if (tags != null) {
-            let isTaggedAsCrate = false;
-            tags.forEach((arrayItem) => {
-                if (arrayItem.category == 'Type') {
-                    if (arrayItem.internal_name == 'Supply Crate') {
-                        isTaggedAsCrate = true;
-                    }
-                }
-            });
-            if (isTaggedAsCrate) {
-                return true;
-            }
-        }
+        return item != null && hasTag(item, 'Type', 'Supply Crate');
     }
 
     function getIsTradingCard(item) {
@@ -1056,46 +4211,19 @@
         }
 
         // This is available on the inventory page.
-        const tags = item.tags != null
-            ? item.tags
-            : item.description != null && item.description.tags != null
-                ? item.description.tags
-                : null;
-        if (tags != null) {
-            let isTaggedAsTradingCard = false;
-            tags.forEach((arrayItem) => {
-                if (arrayItem.category == 'item_class') {
-                    if (arrayItem.internal_name == 'item_class_2') { // trading card.
-                        isTaggedAsTradingCard = true;
-                    }
-                }
-            });
-            if (isTaggedAsTradingCard) {
-                return true;
-            }
-        }
-
-        // This is available on the market page.
-        if (item.owner_actions != null) {
-            for (let i = 0; i < item.owner_actions.length; i++) {
-                if (item.owner_actions[i].link == null) {
-                    continue;
-                }
-
-                // Cards include a link to the gamecard page.
-                // For example: "http://steamcommunity.com/my/gamecards/503820/".
-                if (item.owner_actions[i].link.toString().toLowerCase().includes('gamecards')) {
-                    return true;
-                }
-            }
-        }
-
-        // A fallback for the market page (only works with language on English).
-        if (item.type != null && item.type.toLowerCase().includes('trading card')) {
+        if (hasTag(item, 'item_class', 'item_class_2')) { // trading card.
             return true;
         }
 
-        return false;
+        // This is available on the market page.
+        // Cards include a link to the gamecard page.
+        // For example: "http://steamcommunity.com/my/gamecards/503820/".
+        if ((item.owner_actions || []).some((action) => action.link != null && action.link.toString().toLowerCase().includes('gamecards'))) {
+            return true;
+        }
+
+        // A fallback for the market page (only works with language on English).
+        return item.type != null && item.type.toLowerCase().includes('trading card');
     }
 
     function getIsFoilTradingCard(item) {
@@ -1104,46 +4232,19 @@
         }
 
         // This is available on the inventory page.
-        const tags = item.tags != null
-            ? item.tags
-            : item.description != null && item.description.tags != null
-                ? item.description.tags
-                : null;
-        if (tags != null) {
-            let isTaggedAsFoilTradingCard = false;
-            tags.forEach((arrayItem) => {
-                if (arrayItem.category == 'cardborder' && arrayItem.internal_name == 'cardborder_1') { // foil border.
-                    isTaggedAsFoilTradingCard = true;
-                }
-            });
-            if (isTaggedAsFoilTradingCard) {
-                return true;
-            }
-        }
-
-        // This is available on the market page.
-        if (item.owner_actions != null) {
-            for (let i = 0; i < item.owner_actions.length; i++) {
-                if (item.owner_actions[i].link == null) {
-                    continue;
-                }
-
-                // Cards include a link to the gamecard page.
-                // The border parameter specifies the foil cards.
-                // For example: "http://steamcommunity.com/my/gamecards/503820/?border=1".
-                if (item.owner_actions[i].link.toString().toLowerCase().includes('gamecards') &&
-                    item.owner_actions[i].link.toString().toLowerCase().includes('border')) {
-                    return true;
-                }
-            }
-        }
-
-        // A fallback for the market page (only works with language on English).
-        if (item.type != null && item.type.toLowerCase().includes('foil trading card')) {
+        if (hasTag(item, 'cardborder', 'cardborder_1')) { // foil border.
             return true;
         }
 
-        return false;
+        // This is available on the market page.
+        // The border parameter specifies the foil cards.
+        // For example: "http://steamcommunity.com/my/gamecards/503820/?border=1".
+        if ((item.owner_actions || []).some((action) => action.link != null && action.link.toString().toLowerCase().includes('gamecards') && action.link.toString().toLowerCase().includes('border'))) {
+            return true;
+        }
+
+        // A fallback for the market page (only works with language on English).
+        return item.type != null && item.type.toLowerCase().includes('foil trading card');
     }
 
     function CalculateFeeAmount(amount, publisherFee, walletInfo) {
@@ -1165,6 +4266,7 @@
             publisherFee,
             walletInfo
         );
+
         while (fees.amount != amount && iterations < 10) {
             if (fees.amount > amount) {
                 if (bEverUndershot) {
@@ -1184,6 +4286,7 @@
                 bEverUndershot = true;
                 nEstimatedAmountOfWalletFundsReceivedByOtherParty++;
             }
+
             fees = CalculateAmountToSendForDesiredReceivedAmount(
                 nEstimatedAmountOfWalletFundsReceivedByOtherParty,
                 publisherFee,
@@ -1191,21 +4294,9 @@
             );
             iterations++;
         }
+
         // fees.amount should equal the passed in amount
         return fees;
-    }
-
-    // Clamps cur between min and max (inclusive).
-    function clamp(cur, min, max) {
-        if (cur < min) {
-            cur = min;
-        }
-
-        if (cur > max) {
-            cur = max;
-        }
-
-        return cur;
     }
 
     // Strangely named function, it actually works out the fees and buyer price for a seller price
@@ -1259,15 +4350,19 @@
     function readCookie(name) {
         const nameEQ = `${name}=`;
         const ca = document.cookie.split(';');
+
         for (let i = 0; i < ca.length; i++) {
             let c = ca[i];
+
             while (c.charAt(0) == ' ') {
                 c = c.substring(1, c.length);
             }
+
             if (c.indexOf(nameEQ) == 0) {
                 return decodeURIComponent(c.substring(nameEQ.length, c.length));
             }
         }
+
         return null;
     }
 
@@ -1295,7 +4390,7 @@
     }
 
     function logDOM(text) {
-        logger.innerHTML += `${text}<br/>`;
+        logger.append(document.createTextNode(text), document.createElement('br'));
 
         updateScroll();
     }
@@ -1305,6 +4400,7 @@
             console.log(text);
         }
     }
+
     //#endregion
 
     //#region Inventory
@@ -1327,8 +4423,9 @@
             if (totalPriceWithFeesOnMarket > 0) {
                 totals.innerHTML += `<div><strong>Total listed for ${formatPrice(totalPriceWithFeesOnMarket)}, you will receive ${formatPrice(totalPriceWithoutFeesOnMarket)}.</strong></div>`;
             }
+
             if (totalScrap > 0) {
-                totals.innerHTML += `<div><strong>Total scrap ${totalScrap}.</strong></div>`;
+                totals.innerHTML += `<div><strong>Total gems: ${totalScrap}.</strong></div>`;
             }
         }
 
@@ -1344,7 +4441,6 @@
 
                 if (getSettingWithDefault(SETTING_PRICE_MIN_LIST_PRICE) * 100 >= market.getPriceIncludingFees(task.sellPrice)) {
                     logDOM(`${padLeft} - ${itemNameWithAmount} is not listed due to ignoring price settings.`);
-                    $(`#${task.item.appid}_${task.item.contextid}_${itemId}`).css('background', COLOR_PRICE_NOT_CHECKED);
                     next();
                     return;
                 }
@@ -1398,143 +4494,77 @@
             onQueueDrain();
         });
 
-        function sellAllItems() {
+        function withInventoryItems(action) {
             renderSpinner('Loading inventory items');
 
             loadAllInventories().then(() => {
                 removeSpinner();
-
-                const items = getInventoryItems();
-                const filteredItems = [];
-
-                items.forEach((item) => {
-                    if (!item.marketable) {
-                        return;
-                    }
-
-                    filteredItems.push(item);
-                });
-
-                sellItems(filteredItems);
+                action(getInventoryItems());
             });
+        }
+
+        function duplicateItems(items) {
+            return items.filter((item, index) => items.some((other, otherIndex) => otherIndex < index && other.classid === item.classid));
+        }
+
+        function hasOwnerAction(item, action) {
+            return (item.owner_actions || []).some((ownerAction) => ownerAction.link != null && ownerAction.link.includes(action));
+        }
+
+        function queueItems(items, canHandle, queue, emptyMessage) {
+            let numberOfQueuedItems = 0;
+
+            for (const item of items) {
+                // Ignored queued items.
+                if (item.queued != null || !canHandle(item)) {
+                    continue;
+                }
+
+                item.queued = true;
+                queue.push(item);
+                numberOfQueuedItems++;
+            }
+
+            if (numberOfQueuedItems > 0) {
+                totalNumberOfQueuedItems += numberOfQueuedItems;
+                renderSpinner(`Processing ${numberOfQueuedItems} items`);
+            } else if (emptyMessage != null) {
+                logDOM(emptyMessage);
+            }
+        }
+
+        function sellAllItemsWhere(isItem) {
+            withInventoryItems((items) => sellItems(items.filter(isItem)));
+        }
+
+        function sellAllItems() {
+            sellAllItemsWhere((item) => item.marketable);
         }
 
         function sellAllDuplicateItems() {
-            renderSpinner('Loading inventory items');
-
-            loadAllInventories().then(() => {
-                removeSpinner();
-
-                const items = getInventoryItems();
-                const marketableItems = [];
-                let filteredItems = [];
-
-                items.forEach((item) => {
-                    if (!item.marketable) {
-                        return;
-                    }
-
-                    marketableItems.push(item);
-                });
-
-                filteredItems = marketableItems.filter((e, i) => marketableItems.map((m) => m.classid).indexOf(e.classid) !== i);
-
-                sellItems(filteredItems);
-            });
+            withInventoryItems((items) => sellItems(duplicateItems(items.filter((item) => item.marketable))));
         }
 
         function gemAllDuplicateItems() {
-            renderSpinner('Loading inventory items');
-
-            loadAllInventories().then(() => {
-                removeSpinner();
-
-                const items = getInventoryItems();
-                let filteredItems = [];
-                let numberOfQueuedItems = 0;
-
-                filteredItems = items.filter((e, i) => items.map((m) => m.classid).indexOf(e.classid) !== i);
-
-                filteredItems.forEach((item) => {
-                    if (item.queued != null) {
-                        return;
-                    }
-
-                    if (item.owner_actions == null) {
-                        return;
-                    }
-
-                    let canTurnIntoGems = false;
-                    for (const owner_action in item.owner_actions) {
-                        if (item.owner_actions[owner_action].link != null && item.owner_actions[owner_action].link.includes('GetGooValue')) {
-                            canTurnIntoGems = true;
-                        }
-                    }
-
-                    if (!canTurnIntoGems) {
-                        return;
-                    }
-
-                    item.queued = true;
-                    scrapQueue.push(item);
-                    numberOfQueuedItems++;
-                });
-
-                if (numberOfQueuedItems > 0) {
-                    totalNumberOfQueuedItems += numberOfQueuedItems;
-
-                    renderSpinner(`Processing ${numberOfQueuedItems} items`);
-                }
-            });
+            withInventoryItems((items) => queueItems(duplicateItems(items), (item) => hasOwnerAction(item, 'GetGooValue'), scrapQueue));
         }
 
         function sellAllCards() {
-            renderSpinner('Loading inventory items');
-
-            loadAllInventories().then(() => {
-                removeSpinner();
-
-                const items = getInventoryItems();
-                const filteredItems = [];
-
-                items.forEach((item) => {
-                    if (!getIsTradingCard(item) || !item.marketable) {
-                        return;
-                    }
-
-                    filteredItems.push(item);
-                });
-
-                sellItems(filteredItems);
-            });
+            sellAllItemsWhere((item) => getIsTradingCard(item) && item.marketable);
         }
 
         function sellAllCrates() {
-            renderSpinner('Loading inventory items');
-
-            loadAllInventories().then(() => {
-                removeSpinner();
-
-                const items = getInventoryItems();
-                const filteredItems = [];
-                items.forEach((item) => {
-                    if (!getIsCrate(item) || !item.marketable) {
-                        return;
-                    }
-                    filteredItems.push(item);
-                });
-
-                sellItems(filteredItems);
-            });
+            sellAllItemsWhere((item) => getIsCrate(item) && item.marketable);
         }
 
-        const scrapQueue = async.queue((item, next) => {
-            scrapQueueWorker(item, (success) => {
-                if (success) {
-                    setTimeout(() => {
-                        next();
-                    }, 250);
-                } else {
+        function makeWorkerQueue(worker) {
+            const queue = async.queue((item, next) => {
+                worker(item, (success) => {
+                    if (success) {
+                        setTimeout(next, 250);
+                        return;
+                    }
+
                     const delay = numberOfFailedRequests > 1
                         ? getRandomInt(30000, 45000)
                         : getRandomInt(1000, 1500);
@@ -1543,16 +4573,18 @@
                         numberOfFailedRequests = 0;
                     }
 
-                    setTimeout(() => {
-                        next();
-                    }, delay);
-                }
-            });
-        }, 1);
+                    setTimeout(next, delay);
+                });
+            }, 1);
 
-        scrapQueue.drain(() => {
-            onQueueDrain();
-        });
+            queue.drain(() => {
+                onQueueDrain();
+            });
+
+            return queue;
+        }
+
+        const scrapQueue = makeWorkerQueue(scrapQueueWorker);
 
         function scrapQueueWorker(item, callback) {
             const itemName = item.name || item.description.name;
@@ -1603,31 +4635,7 @@
             );
         }
 
-        const boosterQueue = async.queue((item, next) => {
-            boosterQueueWorker(item, (success) => {
-                if (success) {
-                    setTimeout(() => {
-                        next();
-                    }, 250);
-                } else {
-                    const delay = numberOfFailedRequests > 1
-                        ? getRandomInt(30000, 45000)
-                        : getRandomInt(1000, 1500);
-
-                    if (numberOfFailedRequests > 3) {
-                        numberOfFailedRequests = 0;
-                    }
-
-                    setTimeout(() => {
-                        next();
-                    }, delay);
-                }
-            });
-        }, 1);
-
-        boosterQueue.drain(() => {
-            onQueueDrain();
-        });
+        const boosterQueue = makeWorkerQueue(boosterQueueWorker);
 
         function boosterQueueWorker(item, callback) {
             const itemName = item.name || item.description.name;
@@ -1662,155 +4670,37 @@
         function turnSelectedItemsIntoGems() {
             const ids = getSelectedItems();
 
-            renderSpinner('Loading inventory items');
-
-            loadAllInventories().then(() => {
-                removeSpinner();
-
-                const items = getInventoryItems();
-
-                let numberOfQueuedItems = 0;
-                items.forEach((item) => {
-                    // Ignored queued items.
-                    if (item.queued != null) {
-                        return;
-                    }
-
-                    if (item.owner_actions == null) {
-                        return;
-                    }
-
-                    let canTurnIntoGems = false;
-                    for (const owner_action in item.owner_actions) {
-                        if (item.owner_actions[owner_action].link != null && item.owner_actions[owner_action].link.includes('GetGooValue')) {
-                            canTurnIntoGems = true;
-                        }
-                    }
-
-                    if (!canTurnIntoGems) {
-                        return;
-                    }
-
-                    const itemId = item.assetid || item.id;
-                    if (ids.indexOf(itemId) !== -1) {
-                        item.queued = true;
-                        scrapQueue.push(item);
-                        numberOfQueuedItems++;
-                    }
-                });
-
-                if (numberOfQueuedItems > 0) {
-                    totalNumberOfQueuedItems += numberOfQueuedItems;
-
-                    renderSpinner(`Processing ${numberOfQueuedItems} items`);
-                }
-            });
+            withInventoryItems((items) => queueItems(items.filter((item) => ids.indexOf(item.assetid || item.id) !== -1), (item) => hasOwnerAction(item, 'GetGooValue'), scrapQueue));
         }
 
         // Unpacks all booster packs.
         function unpackAllBoosterPacks() {
-            renderSpinner('Loading inventory items');
-
-            loadAllInventories().then(() => {
-                removeSpinner();
-
-                const items = getInventoryItems();
-
-                let numberOfQueuedItems = 0;
-
-                items.forEach((item) => {
-                    if (item.queued != null || item.owner_actions == null) {
-                        return;
-                    }
-
-                    let canOpenBooster = false;
-
-                    for (const owner_action in item.owner_actions) {
-                        if (item.owner_actions[owner_action].link != null && item.owner_actions[owner_action].link.includes('OpenBooster')) {
-                            canOpenBooster = true;
-                        }
-                    }
-
-                    if (!canOpenBooster) {
-                        return;
-                    }
-
-                    item.queued = true;
-                    boosterQueue.push(item);
-                    numberOfQueuedItems++;
-                });
-
-                if (numberOfQueuedItems === 0) {
-                    logDOM('No booster packs found in the inventory to unpack.');
-
-                    return;
-                }
-
-                totalNumberOfQueuedItems += numberOfQueuedItems;
-
-                renderSpinner(`Processing ${numberOfQueuedItems} items`);
-            });
+            withInventoryItems((items) => queueItems(items, (item) => hasOwnerAction(item, 'OpenBooster'), boosterQueue, 'No booster packs found in the inventory to unpack.'));
         }
 
         // Unpacks the selected booster packs.
         function unpackSelectedBoosterPacks() {
             const ids = getSelectedItems();
 
-            renderSpinner('Loading inventory items');
-
-            loadAllInventories().then(() => {
-                removeSpinner();
-
-                const items = getInventoryItems();
-
-                let numberOfQueuedItems = 0;
-                items.forEach((item) => {
-                    // Ignored queued items.
-                    if (item.queued != null || item.owner_actions == null) {
-                        return;
-                    }
-
-                    let canOpenBooster = false;
-                    for (const owner_action in item.owner_actions) {
-                        if (item.owner_actions[owner_action].link != null && item.owner_actions[owner_action].link.includes('OpenBooster')) {
-                            canOpenBooster = true;
-                        }
-                    }
-
-                    if (!canOpenBooster) {
-                        return;
-                    }
-
-                    const itemId = item.assetid || item.id;
-                    if (ids.indexOf(itemId) !== -1) {
-                        item.queued = true;
-                        boosterQueue.push(item);
-                        numberOfQueuedItems++;
-                    }
-                });
-
-                if (numberOfQueuedItems > 0) {
-                    totalNumberOfQueuedItems += numberOfQueuedItems;
-
-                    renderSpinner(`Processing ${numberOfQueuedItems} items`);
-                }
-            });
+            withInventoryItems((items) => queueItems(items.filter((item) => ids.indexOf(item.assetid || item.id) !== -1), (item) => hasOwnerAction(item, 'OpenBooster'), boosterQueue));
         }
 
         function sellSelectedItems() {
-            getInventorySelectedMarketableItems((items) => {
-                sellItems(items);
-            });
+            getInventorySelectedItems((item) => item.marketable, sellItems);
         }
 
         function canSellSelectedItemsManually(items) {
             // We have to construct an URL like this
             // https://steamcommunity.com/market/multisell?appid=730&contextid=2&items[]=Falchion%20Case&qty[]=100
+            if (!items.length) {
+                return false;
+            }
+
             const contextid = items[0].contextid;
             let hasInvalidItem = false;
 
             items.forEach((item) => {
-                if (item.contextid != contextid || item.commodity == false) {
+                if (item.contextid != contextid || item.appid != items[0].appid || item.commodity == false) {
                     hasInvalidItem = true;
                 }
             });
@@ -1819,7 +4709,16 @@
         }
 
         function sellSelectedItemsManually() {
-            getInventorySelectedMarketableItems((items) => {
+            getInventorySelectedItems((item) => item.marketable, (items) => {
+                if (!items.length) {
+                    return;
+                }
+
+                if (!canSellSelectedItemsManually(items)) {
+                    unsafeWindow.ShowAlertDialog('Bulk sell', 'Steam multisell requires commodity items from the same inventory.');
+                    return;
+                }
+
                 // We have to construct an URL like this
                 // https://steamcommunity.com/market/multisell?appid=730&contextid=2&items[]=Falchion%20Case&qty[]=100
 
@@ -1833,6 +4732,7 @@
                 });
 
                 let itemsString = '';
+
                 for (const itemName in itemsWithQty) {
                     itemsString += `&items[]=${encodeURIComponent(itemName)}&qty[]=${itemsWithQty[itemName]}`;
                 }
@@ -1878,30 +4778,10 @@
             }
         }
 
-        const itemQueue = async.queue((item, next) => {
-            itemQueueWorker(
-                item,
-                item.ignoreErrors,
-                (success, cached) => {
-                    if (success) {
-                        setTimeout(() => next(), cached ? 0 : getRandomInt(1000, 1500));
-                    } else {
-                        if (!item.ignoreErrors) {
-                            item.ignoreErrors = true;
-                            itemQueue.push(item);
-                        }
-
-                        const delay = numberOfFailedRequests > 1 ? getRandomInt(30000, 45000) : getRandomInt(1000, 1500);
-                        numberOfFailedRequests = numberOfFailedRequests > 3 ? 0 : numberOfFailedRequests;
-
-                        setTimeout(() => next(), cached ? 0 : delay);
-                    }
-                }
-            );
-        }, 1);
+        const itemQueue = makePriceQueue(itemQueueWorker, (item) => item.ignoreErrors, false);
 
         function itemQueueWorker(item, ignoreErrors, callback) {
-            const priceInfo = getPriceInformationFromItem(item);
+            const limits = getPriceLimits(item);
 
             let failed = 0;
             const itemName = item.name || item.description.name;
@@ -1937,13 +4817,7 @@
                             logConsole('============================');
                             logConsole(itemName);
 
-                            const sellPrice = calculateSellPriceBeforeFees(
-                                history,
-                                orderbook,
-                                true,
-                                priceInfo.minPriceBeforeFees,
-                                priceInfo.maxPriceBeforeFees
-                            );
+                            const sellPrice = calculateSellPrice(history, orderbook, true, limits);
 
 
                             logConsole(`Sell price: ${sellPrice / 100.0} (${market.getPriceIncludingFees(sellPrice) / 100.0})`);
@@ -1962,6 +4836,25 @@
 
         // Initialize the inventory UI.
         function initializeInventoryUI() {
+            if (!unsafeWindow.g_ActiveUser) {
+                const maxWait = 5000;
+                const pollInterval = 100;
+                let timeDelayed = 0;
+                const poll = () => {
+                    timeDelayed += pollInterval;
+
+                    if (unsafeWindow.g_ActiveUser) {
+                        initializeInventoryUI();
+                    } else if (timeDelayed < maxWait) {
+                        setTimeout(poll, pollInterval);
+                    } else {
+                        logConsole('g_ActiveUser was not available after 5 seconds; inventory UI initialization skipped.');
+                    }
+                };
+                setTimeout(poll, pollInterval);
+                return;
+            }
+
             const isOwnInventory = unsafeWindow.g_ActiveUser.strSteamId == unsafeWindow.g_steamID;
             let previousSelection = -1; // To store the index of the previous selection.
             updateInventoryUI(isOwnInventory);
@@ -2002,6 +4895,9 @@
                 },
                 selected: function () {
                     updateButtons();
+                },
+                unselected: function () {
+                    updateButtons();
                 }
             });
 
@@ -2027,6 +4923,7 @@
                     $(inventory_page).find('.itemHolder.ui-selected:not([style*=none])').each(function () {
                         $(this).find('.item').each(function () {
                             const matches = this.id.match(/_(-?\d+)$/);
+
                             if (matches) {
                                 ids.push(matches[1]);
                             }
@@ -2038,135 +4935,46 @@
             return ids;
         }
 
-        // Gets the selected and marketable items in the inventory.
-        function getInventorySelectedMarketableItems(callback) {
+        // Gets the selected items in the inventory which the predicate accepts.
+        function getInventorySelectedItems(canHandle, callback) {
             const ids = getSelectedItems();
 
             loadAllInventories().then(() => {
-                const items = getInventoryItems();
-                const filteredItems = [];
-
-                items.forEach((item) => {
-                    if (!item.marketable) {
-                        return;
-                    }
-
-                    const itemId = item.assetid || item.id;
-                    if (ids.indexOf(itemId) !== -1) {
-                        filteredItems.push(item);
-                    }
-                });
-
-                callback(filteredItems);
+                callback(getInventoryItems().filter((item) => ids.indexOf(item.assetid || item.id) !== -1 && canHandle(item)));
             });
         }
 
-        // Gets the selected and gemmable items in the inventory.
-        function getInventorySelectedGemsItems(callback) {
-            const ids = getSelectedItems();
+        function updateSelectedButton(selector, label, canHandle) {
+            getInventorySelectedItems(canHandle, (items) => {
+                const button = $(selector);
 
-            loadAllInventories().then(() => {
-                const items = getInventoryItems();
-                const filteredItems = [];
+                if (!items.length) {
+                    button.hide();
+                    return;
+                }
 
-                items.forEach((item) => {
-                    let canTurnIntoGems = false;
-                    for (const owner_action in item.owner_actions) {
-                        if (item.owner_actions[owner_action].link != null && item.owner_actions[owner_action].link.includes('GetGooValue')) {
-                            canTurnIntoGems = true;
-                        }
-                    }
-
-                    if (!canTurnIntoGems) {
-                        return;
-                    }
-
-                    const itemId = item.assetid || item.id;
-                    if (ids.indexOf(itemId) !== -1) {
-                        filteredItems.push(item);
-                    }
-                });
-
-                callback(filteredItems);
-            });
-        }
-
-        // Gets the selected and booster pack items in the inventory.
-        function getInventorySelectedBoosterPackItems(callback) {
-            const ids = getSelectedItems();
-
-            loadAllInventories().then(() => {
-                const items = getInventoryItems();
-                const filteredItems = [];
-
-                items.forEach((item) => {
-                    let canOpenBooster = false;
-                    for (const owner_action in item.owner_actions) {
-                        if (item.owner_actions[owner_action].link != null && item.owner_actions[owner_action].link.includes('OpenBooster')) {
-                            canOpenBooster = true;
-                        }
-                    }
-
-                    if (!canOpenBooster) {
-                        return;
-                    }
-
-                    const itemId = item.assetid || item.id;
-                    if (ids.indexOf(itemId) !== -1) {
-                        filteredItems.push(item);
-                    }
-                });
-
-                callback(filteredItems);
+                button.show();
+                button.children('span').text(`${label} (${items.length})`);
             });
         }
 
         // Updates the (selected) sell ... items button.
         function updateSellSelectedButton() {
-            getInventorySelectedMarketableItems((items) => {
-                const selectedItems = items.length;
-                if (items.length == 0) {
-                    $('.sell_selected').hide();
-                    $('.sell_manual').hide();
-                } else {
-                    $('.sell_selected').show();
-                    if (canSellSelectedItemsManually(items)) {
-                        $('.sell_manual').show();
-                        $('.sell_manual > span').text(`Sell ${selectedItems}${selectedItems == 1 ? ' Item Manual' : ' Items Manual'}`);
-                    } else {
-                        $('.sell_manual').hide();
-                    }
-                    $('.sell_selected > span').text(`Sell ${selectedItems}${selectedItems == 1 ? ' Item' : ' Items'}`);
-                }
-            });
+            // Keep the mandatory action visible, including while inventory data loads.
+            const manual = $('.sell_manual').show();
+            manual.prop('disabled', !getSelectedItems().length);
+            manual.attr('title', getSelectedItems().length ? '' : 'Select at least one item to sell in bulk');
+            updateSelectedButton('.sell_selected', 'Sell Selected Items', (item) => item.marketable);
         }
 
         // Updates the (selected) turn into ... gems button.
         function updateTurnIntoGemsButton() {
-            getInventorySelectedGemsItems((items) => {
-                const selectedItems = items.length;
-                if (items.length == 0) {
-                    $('.turn_into_gems').hide();
-                } else {
-                    $('.turn_into_gems').show();
-                    $('.turn_into_gems > span').
-                        text(`Turn ${selectedItems}${selectedItems == 1 ? ' Item Into Gems' : ' Items Into Gems'}`);
-                }
-            });
+            updateSelectedButton('.turn_into_gems', 'Turn Selected Items Into Gems', (item) => hasOwnerAction(item, 'GetGooValue'));
         }
 
         // Updates the (selected) open ... booster packs button.
         function updateOpenBoosterPacksButton() {
-            getInventorySelectedBoosterPackItems((items) => {
-                const selectedItems = items.length;
-                if (items.length == 0) {
-                    $('.unpack_selected_booster_packs').hide();
-                } else {
-                    $('.unpack_selected_booster_packs').show();
-                    $('.unpack_selected_booster_packs > span').
-                        text(`Unpack ${selectedItems}${selectedItems == 1 ? ' Booster Pack' : ' Booster Packs'}`);
-                }
-            });
+            updateSelectedButton('.unpack_selected_booster_packs', 'Unpack Selected Booster Packs', (item) => hasOwnerAction(item, 'OpenBooster'));
         }
 
         function updateButtons() {
@@ -2177,6 +4985,28 @@
 
         function delay(ms) {
             return new Promise(resolve => setTimeout(resolve, ms));
+        }
+
+        // Renders Steam's compact [price, quantity, ...] order book arrays as table rows.
+        function orderBookRows(compactOrders) {
+            if (!Array.isArray(compactOrders)) {
+                return '';
+            }
+
+            const levels = [];
+
+            for (let i = 0; i + 1 < compactOrders.length; i += 2) {
+                const price = Number(compactOrders[i]);
+                const quantity = Number(compactOrders[i + 1]);
+
+                if (Number.isFinite(price) && Number.isFinite(quantity)) {
+                    levels.push([price, quantity]);
+                }
+            }
+
+            return levels.slice(0, 10).map(([price, quantity]) =>
+                `<tr><td align="right">${formatPrice(price)}</td><td align="right">${quantity}</td></tr>`
+            ).join('');
         }
 
         async function updateInventorySelection(selectedItem) {
@@ -2203,6 +5033,7 @@
             }
 
             const market_hash_name = getMarketHashName(selectedItem);
+
             if (market_hash_name == null) {
                 return;
             }
@@ -2215,9 +5046,11 @@
                 }
             };
 
-            const isBoosterPack = selectedItem.name.toLowerCase().endsWith('booster pack');
+            const isBoosterPack = (selectedItem.tags || []).some(tag => tag.category === 'item_class' && tag.internal_name === 'item_class_5')
+                || (selectedItem.owner_actions || []).some(action => action.link?.includes('OpenBooster'));
+
             if (isBoosterPack) {
-                const tradingCardsUrl = `/market/search?q=&category_753_Game%5B%5D=tag_app_${selectedItem.market_fee_app}&category_753_item_class%5B%5D=tag_item_class_2&appid=753`;
+                const tradingCardsUrl = `/market/search?category_item_class=item_class_2&category_Game=app_${selectedItem.market_fee_app}&appid=753`;
                 const communityHeader = $('h1', item_info).next().find('span').eq(0);
                 communityHeader.replaceWith(`<a href="${tradingCardsUrl}"><span>${communityHeader.text()}</span></a>`);
             }
@@ -2250,13 +5083,8 @@
                         return;
                     }
 
-                    const sellRows = (orderbook.sell_order_graph || []).slice(0, 10).map(([price, qty]) =>
-                        `<tr><td align="right">${formatPrice(Math.round(price * 100))}</td><td align="right">${qty}</td></tr>`
-                    ).join('');
-
-                    const buyRows = (orderbook.buy_order_graph || []).slice(0, 10).map(([price, qty]) =>
-                        `<tr><td align="right">${formatPrice(Math.round(price * 100))}</td><td align="right">${qty}</td></tr>`
-                    ).join('');
+                    const sellRows = orderBookRows(orderbook.rgCompactSellOrders);
+                    const buyRows = orderBookRows(orderbook.rgCompactBuyOrders);
 
                     const groupMain = $(`<div id="listings_group">
                         <div>
@@ -2272,24 +5100,25 @@
                     baseLink.next().append(groupMain);
 
                     // Generate quick sell buttons.
-                    let prices = [];
+                    const buyOrder = Number(orderbook.amtMaxBuyOrder);
+                    const lowestSell = Number(orderbook.amtMinSellOrder);
+                    const priceList = [];
 
-                    if (orderbook != null && orderbook.highest_buy_order != null) {
-                        prices.push(parseInt(orderbook.highest_buy_order));
+                    if (buyOrder > 0) {
+                        priceList.push(buyOrder);
                     }
 
-                    if (orderbook != null && orderbook.lowest_sell_order != null) {
+                    if (lowestSell > 0) {
                         // Transaction volume must be separable into three or more parts (no matter if equal): valve+publisher+seller.
-                        if (parseInt(orderbook.lowest_sell_order) > 3) {
-                            prices.push(parseInt(orderbook.lowest_sell_order) - 1);
+                        if (lowestSell > 3) {
+                            priceList.push(lowestSell - 1);
                         }
-                        prices.push(parseInt(orderbook.lowest_sell_order));
-                    }
 
-                    prices = prices.filter((v, i) => prices.indexOf(v) === i).sort((a, b) => a - b);
+                        priceList.push(lowestSell);
+                    }
 
                     let buttons = '<div id="price_buttons">';
-                    prices.forEach((e) => {
+                    [...new Set(priceList)].sort((a, b) => a - b).forEach((e) => {
                         buttons += `<a class="item_market_action_button item_market_action_button_green quick_sell" id="quick_sell${e}">
                             <span class="item_market_action_button_edge item_market_action_button_left"></span>
                             <span class="item_market_action_button_contents">${formatPrice(e)}</span>
@@ -2302,7 +5131,7 @@
                     ownerActions.append(buttons);
 
                     ownerActions.append(`<div id="sell_button" style="display:flex">
-                        <input id="quick_sell_input" style="background-color: black;color: white;border: transparent;max-width:65px;text-align:center;" type="number" value="${((orderbook.lowest_sell_order || 0) / 100).toFixed(2)}" step="0.01" />&nbsp;
+                        <input id="quick_sell_input" style="background-color: black;color: white;border: transparent;max-width:65px;text-align:center;" type="number" value="${(lowestSell / 100).toFixed(2)}" step="0.01" />&nbsp;
                         <a class="item_market_action_button item_market_action_button_green quick_sell_custom">
                             <span class="item_market_action_button_edge item_market_action_button_left"></span>
                             <span class="item_market_action_button_contents">➜ Sell</span>
@@ -2352,8 +5181,7 @@
             $('#inventory_reload_button').remove();
 
             $('#see_settings').remove();
-            $('#global_action_menu').
-                prepend('<span id="see_settings"><a href="javascript:void(0)">⬖ Steam Economy Enhancer</a></span>');
+            placeSettingsEntry($('<span id="see_settings"><a href="javascript:void(0)">⬖ Steam Economy Enhancer</a></span>')[0]);
             $('#see_settings').on('click', '*', () => openSettings());
 
             const appId = getActiveInventory().m_appid;
@@ -2364,7 +5192,7 @@
                 <a class="btn_green_white_innerfade btn_medium_wide sell_all"><span>Sell All Items</span></a>
                 <a class="btn_green_white_innerfade btn_medium_wide sell_all_duplicates"><span>Sell All Duplicate Items</span></a>
                 <a class="btn_green_white_innerfade btn_medium_wide sell_selected" style="display:none"><span>Sell Selected Items</span></a>
-                <a class="btn_green_white_innerfade btn_medium_wide sell_manual" style="display:none"><span>Sell Manually</span></a>
+                <button type="button" class="btn_green_white_innerfade btn_medium_wide sell_manual" disabled title="Select at least one item to sell in bulk"><span>Bulk Sell Items</span></button>
             `;
 
             if (showMiscOptions) {
@@ -2384,7 +5212,7 @@
             const sellButtons = $(`<div id="inventory_sell_buttons" class="see_inventory_buttons">${buttonsHtml}</div>`);
 
             const reloadButton =
-                $('<a id="inventory_reload_button" class="btn_darkblue_white_innerfade btn_medium_wide reload_inventory" style="margin-right:12px"><span>Reload Inventory</span></a>');
+                $('<a id="inventory_reload_button" class="btn_darkblue_white_innerfade btn_medium_wide reload_inventory" style="margin-right:12px" title="Shift+click clears cached prices before reloading"><span>Reload Inventory</span></a>');
 
             const logo = $('#inventory_logos')[0];
             logo.style.height = 'auto';
@@ -2419,7 +5247,7 @@
                 $('.sell_selected').on('click', '*', sellSelectedItems);
                 $('.sell_all_duplicates').on('click', '*', sellAllDuplicateItems);
                 $('.gem_all_duplicates').on('click', '*', gemAllDuplicateItems);
-                $('.sell_manual').on('click', '*', sellSelectedItemsManually);
+                $('.sell_manual').on('click', sellSelectedItemsManually);
                 $('.sell_all_cards').on('click', '*', sellAllCards);
                 $('.sell_all_crates').on('click', '*', sellAllCrates);
                 $('.turn_into_gems').on('click', '*', turnSelectedItemsIntoGems);
@@ -2428,12 +5256,28 @@
 
             }
 
+            applyInventoryButtonSettings();
+
+            if (isOwnInventory) {
+                updateButtons();
+            }
+
             $('.inventory_rightnav').prepend(reloadButton);
             $('.reload_inventory').on(
                 'click',
                 '*',
-                () => {
-                    window.location.reload();
+                (event) => {
+                    if (!event.shiftKey) {
+                        window.location.reload();
+                        return;
+                    }
+
+                    storageSession.clear().then(() => {
+                        window.location.reload();
+                    }).catch(error => {
+                        logConsole(`Failed to clear cached inventory prices: ${error}`);
+                        window.location.reload();
+                    });
                 }
             );
 
@@ -2474,6 +5318,7 @@
             for (const child in getActiveInventory().m_rgChildInventories) {
                 for (const key in getActiveInventory().m_rgChildInventories[child].m_rgAssets) {
                     const value = getActiveInventory().m_rgChildInventories[child].m_rgAssets[key];
+
                     if (typeof value === 'object') {
                         // Merges the description in the normal object, this is done to keep the layout consistent with the market page, which is also flattened.
                         Object.assign(value, value.description);
@@ -2488,6 +5333,7 @@
             // Some inventories (e.g. BattleBlock Theater) do not have child inventories, they have just one.
             for (const key in getActiveInventory().m_rgAssets) {
                 const value = getActiveInventory().m_rgAssets[key];
+
                 if (typeof value === 'object') {
                     // Merges the description in the normal object, this is done to keep the layout consistent with the market page, which is also flattened.
                     Object.assign(value, value.description);
@@ -2501,6 +5347,7 @@
             return arr;
         }
     }
+
     //#endregion
 
     //#region Inventory + Tradeoffer
@@ -2528,32 +5375,7 @@
             });
         }
 
-        const inventoryPriceQueue = async.queue(
-            (item, next) => {
-                inventoryPriceQueueWorker(
-                    item,
-                    false,
-                    (success, cached) => {
-                        if (success) {
-                            setTimeout(() => next(), cached ? 0 : getRandomInt(1000, 1500));
-                        } else {
-                            if (!item.ignoreErrors) {
-                                item.ignoreErrors = true;
-                                inventoryPriceQueue.push(item);
-                            }
-
-                            numberOfFailedRequests++;
-
-                            const delay = numberOfFailedRequests > 1 ? getRandomInt(30000, 45000) : getRandomInt(1000, 1500);
-                            numberOfFailedRequests = numberOfFailedRequests > 3 ? 0 : numberOfFailedRequests;
-
-                            setTimeout(() => next(), cached ? 0 : delay);
-                        }
-                    }
-                );
-            },
-            1
-        );
+        const inventoryPriceQueue = makePriceQueue(inventoryPriceQueueWorker, () => false, true);
 
         function inventoryPriceQueueWorker(item, ignoreErrors, callback) {
             let failed = 0;
@@ -2576,13 +5398,13 @@
                         return callback(false, cachedListings);
                     }
 
-                    const sellPrice = calculateSellPriceBeforeFees(null, orderbook, false, 0, 65535);
+                    const sellPrice = calculateSellPrice(null, orderbook, false, { minimum: 0, maximum: 65535 });
 
                     const itemPrice = sellPrice == 65535
                         ? '∞'
                         : formatPrice(market.getPriceIncludingFees(sellPrice));
 
-                    const elementName = `${(currentPage == PAGE_TRADEOFFER ? '#item' : '#')}${item.appid}_${item.contextid}_${item.id}`;
+                    const elementName = `${currentPage == PAGE_TRADEOFFER ? '#item' : '#'}${item.appid}_${item.contextid}_${item.id}`;
                     const element = $(elementName);
 
                     $('.inventory_item_price', element).remove();
@@ -2593,1179 +5415,7 @@
             );
         }
     }
-    //#endregion
 
-    //#region Market
-    if (currentPage == PAGE_MARKET || currentPage == PAGE_MARKET_LISTING) {
-        const marketListingsRelistedAssets = [];
-        let marketProgressBar;
-
-        function increaseMarketProgressMax() {
-            let value = marketProgressBar.max;
-
-            // Reset the progress bar if it already completed
-            if (marketProgressBar.value === value) {
-                marketProgressBar.value = 0;
-                value = 0;
-            }
-
-            marketProgressBar.max = value + 1;
-            marketProgressBar.removeAttribute('hidden');
-        }
-
-        function increaseMarketProgress() {
-            marketProgressBar.value += 1;
-
-            if (marketProgressBar.value === marketProgressBar.max) {
-                marketProgressBar.setAttribute('hidden', 'true');
-            }
-        }
-
-        // Match number part from any currency format
-        const getPriceValueAsInt = listing =>
-            unsafeWindow.GetPriceValueAsInt(
-                listing.match(/(?<price>[0-9][0-9 .,]*)/)?.groups?.price ?? 0
-            );
-
-        const marketListingsQueue = async.queue((listing, next) => {
-            marketListingsQueueWorker(
-                listing,
-                false,
-                (success, cached) => {
-                    const callback = () => {
-                        increaseMarketProgress();
-                        next();
-                    };
-
-                    if (success) {
-                        setTimeout(callback, cached ? 0 : getRandomInt(1000, 1500));
-                    } else {
-                        setTimeout(() => marketListingsQueueWorker(listing, true, callback), cached ? 0 : getRandomInt(30000, 45000));
-                    }
-                }
-            );
-        }, 1);
-
-
-        function marketListingsQueueWorker(listing, ignoreErrors, callback) {
-            const asset = unsafeWindow.g_rgAssets[listing.appid][listing.contextid][listing.assetid];
-
-            // An asset:
-            //{
-            // "currency" : 0,
-            // "appid" : 753,
-            // "contextid" : "6",
-            // "id" : "4363079664",
-            // "classid" : "2228526061",
-            // "instanceid" : "0",
-            // "amount" : "1",
-            // "status" : 2,
-            // "original_amount" : "1",
-            // "background_color" : "",
-            // "icon_url" : "xx",
-            // "icon_url_large" : "xxx",
-            // "descriptions" : [{
-            //   "value" : "Their dense, shaggy fur conceals the presence of swams of moogamites, purple scaly skin, and more nipples than one would expect."
-            //  }
-            // ],
-            // "tradable" : 1,
-            // "owner_actions" : [{
-            //   "link" : "http://steamcommunity.com/my/gamecards/443880/",
-            //   "name" : "View badge progress"
-            //  }, {
-            //   "link" : "javascript:GetGooValue( '%contextid%', '%assetid%', 443880, 7, 0 )",
-            //   "name" : "Turn into Gems..."
-            //  }
-            // ],
-            // "name" : "Wook",
-            // "type" : "Loot Rascals Trading Card",
-            // "market_name" : "Wook",
-            // "market_hash_name" : "443880-Wook",
-            // "market_fee_app" : 443880,
-            // "commodity" : 1,
-            // "market_tradable_restriction" : 7,
-            // "market_marketable_restriction" : 7,
-            // "marketable" : 1,
-            // "app_icon" : "xxxx",
-            // "owner" : 0
-            //}
-
-            const market_hash_name = getMarketHashName(asset);
-            const appid = listing.appid;
-
-            let listingUI = getListingFromLists(listing.listingid);
-            if (listingUI == null) {
-                logConsole(`Listing ${listing.listingid} not found in the lists, skipping.`);
-
-                callback(true, true);
-
-                return;
-            }
-
-            listingUI = $(listingUI.elm);
-
-            const game_name = asset.type;
-            const price = getPriceValueAsInt($('.market_listing_price > span:nth-child(1) > span:nth-child(1)', listingUI).text());
-
-            if (price <= getSettingWithDefault(SETTING_PRICE_MIN_CHECK_PRICE) * 100 || listingUI.hasClass('removing')) {
-                $('.market_listing_my_price', listingUI).last().css('background', COLOR_PRICE_NOT_CHECKED);
-                $('.market_listing_my_price', listingUI).last().prop('title', 'The price is not checked.');
-                listingUI.addClass('not_checked');
-
-                return callback(true, true);
-            }
-
-            const priceInfo = getPriceInformationFromItem(asset);
-            const item = {
-                appid: parseInt(appid),
-                description: {
-                    market_hash_name: market_hash_name
-                }
-            };
-
-            let failed = 0;
-
-            market.getPriceHistory(
-                item,
-                true,
-                (errorPriceHistory, history, cachedHistory) => {
-                    if (errorPriceHistory) {
-                        logConsole(`Failed to get price history for ${game_name}`);
-
-                        if (errorPriceHistory != ERROR_SUCCESS) {
-                            failed += 1;
-                        }
-                    }
-
-                    market.getOrderBook(
-                        item,
-                        true,
-                        (errorOrderBook, orderbook, cachedListings) => {
-                            if (errorOrderBook) {
-                                logConsole(`Failed to get order book for ${game_name}`);
-
-                                if (errorOrderBook != ERROR_SUCCESS) {
-                                    failed += 1;
-                                }
-                            }
-
-                            if (failed > 0 && !ignoreErrors) {
-                                return callback(false, cachedHistory && cachedListings);
-                            }
-
-                            // Shows the highest buy order price on the market listings.
-                            // The 'orderbook.highest_buy_order' is not reliable as Steam is caching this value, but it gives some idea for older titles/listings.
-                            const highestBuyOrderPrice = orderbook == null || orderbook.highest_buy_order == null
-                                ? '-'
-                                : formatPrice(orderbook.highest_buy_order);
-                            $(
-                                '.market_table_value > span:nth-child(1) > span:nth-child(1) > span:nth-child(1)',
-                                listingUI
-                            ).append(` ➤ <span title="This is likely the highest buy order price.">${highestBuyOrderPrice
-                                }</span>`);
-
-                            logConsole('============================');
-                            logConsole(JSON.stringify(listing));
-                            logConsole(`${game_name}: ${asset.name}`);
-                            logConsole(`Current price: ${price / 100.0}`);
-
-                            // Calculate two prices here, one without the offset and one with the offset.
-                            // The price without the offset is required to not relist the item constantly when you have the lowest price (i.e., with a negative offset).
-                            // The price with the offset should be used for relisting so it will still apply the user-set offset.
-
-                            const sellPriceWithoutOffset = calculateSellPriceBeforeFees(
-                                history,
-                                orderbook,
-                                false,
-                                priceInfo.minPriceBeforeFees,
-                                priceInfo.maxPriceBeforeFees
-                            );
-                            const sellPriceWithOffset = calculateSellPriceBeforeFees(
-                                history,
-                                orderbook,
-                                true,
-                                priceInfo.minPriceBeforeFees,
-                                priceInfo.maxPriceBeforeFees
-                            );
-
-                            const sellPriceWithoutOffsetWithFees = market.getPriceIncludingFees(sellPriceWithoutOffset);
-
-                            logConsole(`Calculated price: ${sellPriceWithoutOffsetWithFees / 100.0} (${sellPriceWithoutOffset / 100.0})`);
-
-                            listingUI.addClass(`price_${sellPriceWithOffset}`);
-
-                            $('.market_listing_my_price', listingUI).last().prop(
-                                'title',
-                                `The best price is ${formatPrice(sellPriceWithoutOffsetWithFees)}.`
-                            );
-
-                            if (sellPriceWithoutOffsetWithFees < price) {
-                                logConsole('Sell price is too high.');
-
-                                $('.market_listing_my_price', listingUI).last().
-                                    css('background', COLOR_PRICE_EXPENSIVE);
-                                listingUI.addClass('overpriced');
-
-                                if (getSettingWithDefault(SETTING_RELIST_AUTOMATICALLY) == 1) {
-                                    queueOverpricedItemListing(listing.listingid);
-                                }
-                            } else if (sellPriceWithoutOffsetWithFees > price) {
-                                logConsole('Sell price is too low.');
-
-                                $('.market_listing_my_price', listingUI).last().css('background', COLOR_PRICE_CHEAP);
-                                listingUI.addClass('underpriced');
-                            } else {
-                                logConsole('Sell price is fair.');
-
-                                $('.market_listing_my_price', listingUI).last().css('background', COLOR_PRICE_FAIR);
-                                listingUI.addClass('fair');
-                            }
-
-                            return callback(true, cachedHistory && cachedListings);
-                        }
-                    );
-                }
-            );
-        }
-
-        const marketOverpricedQueue = async.queue(
-            (item, next) => {
-                marketOverpricedQueueWorker(
-                    item,
-                    false,
-                    (success) => {
-                        const callback = () => {
-                            increaseMarketProgress();
-                            next();
-                        };
-
-                        if (success) {
-                            setTimeout(callback, getRandomInt(1000, 1500));
-                        } else {
-                            setTimeout(() => marketOverpricedQueueWorker(item, true, callback), getRandomInt(30000, 45000));
-                        }
-                    }
-                );
-            },
-            1
-        );
-
-        function marketOverpricedQueueWorker(item, ignoreErrors, callback) {
-            let listingUI = getListingFromLists(item.listing)
-            if (listingUI == null) {
-                logConsole(`Listing ${item.listing} not found in the lists, skipping.`);
-
-                callback(true);
-
-                return;
-            }
-
-            listingUI = listingUI.elm;
-
-            market.removeListing(
-                item.listing, false,
-                (errorRemove) => {
-                    if (!errorRemove) {
-                        $('.actual_content', listingUI).css('background', COLOR_PENDING);
-
-                        setTimeout(() => {
-                            const itemName = $('.market_listing_item_name_link', listingUI).first().attr('href');
-                            const marketHashNameIndex = itemName.lastIndexOf('/') + 1;
-                            const marketHashName = itemName.substring(marketHashNameIndex);
-                            const decodedMarketHashName = decodeURIComponent(itemName.substring(marketHashNameIndex));
-                            let newAssetId = -1;
-
-                            unsafeWindow.RequestFullInventory(`${market.inventoryUrl + item.appid}/${item.contextid}/`, {}, null, null, (transport) => {
-                                if (transport.responseJSON && transport.responseJSON.success) {
-                                    const inventory = transport.responseJSON.rgInventory;
-
-                                    for (const child in inventory) {
-                                        if (marketListingsRelistedAssets.indexOf(child) == -1 && inventory[child].appid == item.appid && (inventory[child].market_hash_name == decodedMarketHashName || inventory[child].market_hash_name == marketHashName)) {
-                                            newAssetId = child;
-                                            break;
-                                        }
-                                    }
-
-                                    if (newAssetId == -1) {
-                                        $('.actual_content', listingUI).css('background', COLOR_ERROR);
-                                        return callback(false);
-                                    }
-
-                                    item.assetid = newAssetId;
-                                    marketListingsRelistedAssets.push(newAssetId);
-
-                                    market.sellItem(
-                                        item,
-                                        item.sellPrice,
-                                        (errorSell) => {
-                                            if (!errorSell) {
-                                                $('.actual_content', listingUI).css('background', COLOR_SUCCESS);
-
-                                                setTimeout(() => {
-                                                    removeListingFromLists(item.listing);
-                                                }, 3000);
-
-                                                return callback(true);
-                                            } else {
-                                                $('.actual_content', listingUI).css('background', COLOR_ERROR);
-                                                return callback(false);
-                                            }
-                                        }
-                                    );
-
-                                } else {
-                                    $('.actual_content', listingUI).css('background', COLOR_ERROR);
-                                    return callback(false);
-                                }
-                            });
-                        }, getRandomInt(1500, 2500)); // Wait a little to make sure the item is returned to inventory.
-                    } else {
-                        $('.actual_content', listingUI).css('background', COLOR_ERROR);
-                        return callback(false);
-                    }
-                }
-            );
-        }
-
-        // Queue an overpriced item listing to be relisted.
-        function queueOverpricedItemListing(listingid) {
-            const assetInfo = getAssetInfoFromListingId(listingid);
-            const listingUI = $(getListingFromLists(listingid).elm);
-            let price = -1;
-
-            const items = $(listingUI).attr('class').split(' ');
-            for (const i in items) {
-                if (items[i].toString().includes('price_')) {
-                    price = parseInt(items[i].toString().replace('price_', ''));
-                }
-            }
-
-            if (price > 0) {
-                marketOverpricedQueue.push({
-                    listing: listingid,
-                    assetid: assetInfo.assetid,
-                    contextid: assetInfo.contextid,
-                    appid: assetInfo.appid,
-                    sellPrice: price
-                });
-                increaseMarketProgressMax();
-            }
-        }
-
-        const marketRemoveQueue = async.queue(
-            (listingid, next) => {
-                marketRemoveQueueWorker(
-                    listingid,
-                    false,
-                    (success) => {
-                        const callback = () => {
-                            increaseMarketProgress();
-                            next();
-                        };
-
-                        if (success) {
-                            setTimeout(callback, getRandomInt(50, 100));
-                        } else {
-                            setTimeout(() => marketRemoveQueueWorker(listingid, true, callback), getRandomInt(30000, 45000));
-                        }
-                    }
-                );
-            },
-            1
-        );
-
-        function marketRemoveQueueWorker(listingid, ignoreErrors, callback) {
-            const listingUI = getListingFromLists(listingid).elm;
-            const isBuyOrder = listingUI.id.startsWith('mybuyorder_');
-
-            market.removeListing(
-                listingid, isBuyOrder,
-                (errorRemove) => {
-                    if (!errorRemove) {
-                        $('.actual_content', listingUI).css('background', COLOR_SUCCESS);
-
-                        setTimeout(
-                            () => {
-                                removeListingFromLists(listingid);
-
-                                const numberOfListings = marketLists[0].size;
-                                if (numberOfListings > 0) {
-                                    $('#my_market_selllistings_number').text(numberOfListings.toString());
-
-                                    // This seems identical to the number of sell listings.
-                                    $('#my_market_activelistings_number').text(numberOfListings.toString());
-                                }
-                            },
-                            3000
-                        );
-
-                        return callback(true);
-                    } else {
-                        $('.actual_content', listingUI).css('background', COLOR_ERROR);
-
-                        return callback(false);
-                    }
-                }
-            );
-        }
-
-        const marketListingsItemsQueue = async.queue(
-            (listing, next) => {
-                const callback = () => {
-                    increaseMarketProgress();
-                    setTimeout(() => next(), getRandomInt(1000, 1500));
-                };
-
-                const url = `${window.location.origin}/market/mylistings`
-
-                const options = {
-                    method: 'GET',
-                    data: {
-                        count: 100,
-                        start: listing
-                    },
-                    responseType: 'json'
-                };
-
-                request(
-                    url,
-                    options,
-                    (error, data) => {
-                        if (error || !data?.success) {
-                            callback();
-                            return;
-                        }
-
-                        const myMarketListings = $('#tabContentsMyActiveMarketListingsRows');
-
-                        const nodes = $.parseHTML(data.results_html);
-                        const rows = $('.market_listing_row', nodes);
-                        myMarketListings.append(rows);
-
-                        // g_rgAssets
-                        unsafeWindow.MergeWithAssetArray(data.assets); // This is a method from Steam.
-
-                        callback();
-                    }
-                )
-            },
-            1
-        );
-
-        marketListingsItemsQueue.drain(() => {
-            const myMarketListings = $('#tabContentsMyActiveMarketListingsRows');
-            myMarketListings.checkboxes('range', true);
-
-            // Sometimes the Steam API is returning duplicate entries (especially during item listing), filter these.
-            const seen = {};
-            $('.market_listing_row', myMarketListings).each(function () {
-                const item_id = $(this).attr('id');
-                if (seen[item_id]) {
-                    $(this).remove();
-                } else {
-                    seen[item_id] = true;
-                }
-
-                // Remove listings awaiting confirmations, they are already listed separately.
-                if ($('.item_market_action_button', this).attr('href').toLowerCase().
-                    includes('CancelMarketListingConfirmation'.toLowerCase())) {
-                    $(this).remove();
-                }
-
-                // Remove buy order listings, they are already listed separately.
-                if ($('.item_market_action_button', this).attr('href').toLowerCase().
-                    includes('CancelMarketBuyOrder'.toLowerCase())) {
-                    $(this).remove();
-                }
-            });
-
-            // Now add the market checkboxes.
-            addMarketCheckboxes();
-
-            // Show the listings again, rendering is done.
-            removeSpinner();
-
-            myMarketListings.show();
-
-            fillMarketListingsQueue();
-        });
-
-        function fillMarketListingsQueue() {
-            $('.market_home_listing_table').each(function (e) {
-
-                // Not for popular / new / recently sold items (bottom of page).
-                if ($('.my_market_header', $(this)).length == 0) {
-                    return;
-                }
-
-                // Buy orders and listings confirmations are not grouped like the sell listings, add this so pagination works there as well.
-                if (!$(this).attr('id')) {
-                    $(this).attr('id', `market-listing-${e}`);
-
-                    $(this).append(`<div class="market_listing_see" id="market-listing-container-${e}"></div>`);
-                    $('.market_listing_row', $(this)).appendTo($(`#market-listing-container-${e}`));
-                } else {
-                    $(this).children().last().addClass('market_listing_see');
-                }
-
-                const marketListing = $('.market_listing_see', this).last();
-                if (marketListing[0].childElementCount > 0) {
-                    addMarketListings(marketListing);
-                    sortMarketListings($(this), false, false, true);
-                }
-            });
-
-            let totalSellOrderPriceBuyer = 0;
-            let totalSellOrderPriceSeller = 0;
-            let totalSellOrderAmount = 0;
-
-            let totalBuyOrderPrice = 0;
-            let totalBuyOrderAmount = 0;
-
-            // Add the listings to the queue to be checked for the price.
-            marketLists.flatMap(list => list.items).forEach(item => {
-                const isBuyOrder = item.elm.id.startsWith('mbuyorder_') || item.elm.id.startsWith('mybuyorder_');
-                const isSellOrder = item.elm.id.startsWith('mylisting_');
-
-                if (isSellOrder) {
-                    const listingid = replaceNonNumbers(item.values().market_listing_item_name);
-                    const assetInfo = getAssetInfoFromListingId(listingid);
-
-                    if (assetInfo.appid === undefined) {
-                        logConsole(`Skipping listing ${listingid} (appid not found)`);
-                        return;
-                    }
-
-                    totalSellOrderAmount += assetInfo.amount;
-
-                    if (!isNaN(assetInfo.priceBuyer)) {
-                        totalSellOrderPriceBuyer += assetInfo.priceBuyer * assetInfo.amount;
-                    }
-                    if (!isNaN(assetInfo.priceSeller)) {
-                        totalSellOrderPriceSeller += assetInfo.priceSeller * assetInfo.amount;
-                    }
-
-                    marketListingsQueue.push({
-                        listingid,
-                        appid: assetInfo.appid,
-                        contextid: assetInfo.contextid,
-                        assetid: assetInfo.assetid
-                    });
-
-                    return;
-                }
-
-                if (isBuyOrder) {
-                    const listingid = replaceNonNumbers(item.values().market_listing_item_name);
-                    const assetInfo = getAssetInfoFromBuyOrderId(listingid);
-
-                    if (assetInfo.amount === undefined) {
-                        logConsole(`Skipping listing ${listingid} (amount not found)`);
-                        return;
-                    }
-
-                    totalBuyOrderAmount += assetInfo.amount;
-
-                    if (!isNaN(assetInfo.price)) {
-                        totalBuyOrderPrice += assetInfo.price * assetInfo.amount;
-                    }
-
-                    return;
-                }
-
-                logConsole(`Skipping item ${item.elm.id} (not a buy or sell order)`);
-            });
-
-            if (totalSellOrderAmount > 0) {
-                increaseMarketProgressMax();
-            }
-
-            $('#my_market_selllistings_number').append(`<span id="my_market_sell_listings_total_amount"> [${totalSellOrderAmount}]</span>`)
-                .append(`<span id="my_market_sell_listings_total_price">, ${formatPrice(totalSellOrderPriceBuyer)} ➤ ${formatPrice(totalSellOrderPriceSeller)}</span>`);
-
-            $('#my_market_buylistings_number').append(`<span id="my_market_buy_listings_total_amount"> [${totalBuyOrderAmount}]</span>`)
-                .append(`<span id="my_market_buy_listings_total_price">, ${formatPrice(totalBuyOrderPrice)}</span>`);
-        }
-
-
-        // Gets the asset info (appid/contextid/assetid) based on a listingid.
-        function getAssetInfoFromListingId(listingid) {
-            const listing = getListingFromLists(listingid);
-            if (listing == null) {
-                return {};
-            }
-
-            const actionButton = $('.item_market_action_button', listing.elm).attr('href');
-            // Market buy orders have no asset info.
-            if (actionButton == null || actionButton.toLowerCase().includes('cancelmarketbuyorder')) {
-                return {};
-            }
-
-            const priceBuyer = getPriceValueAsInt($('.market_listing_price > span:nth-child(1) > span:nth-child(1)', listing.elm).text());
-            const priceSeller = getPriceValueAsInt($('.market_listing_price > span:nth-child(1) > span:nth-child(3)', listing.elm).text());
-            const itemIds = actionButton.split(',');
-            const appid = replaceNonNumbers(itemIds[2]);
-            const contextid = replaceNonNumbers(itemIds[3]);
-            const assetid = replaceNonNumbers(itemIds[4]);
-            const amount = Number(unsafeWindow.g_rgAssets[appid][contextid][assetid]?.amount ?? 1);
-            return {
-                appid,
-                contextid,
-                assetid,
-                amount,
-                priceBuyer,
-                priceSeller
-            };
-        }
-
-        function getAssetInfoFromBuyOrderId(orderid) {
-            const listing = getListingFromLists(orderid);
-
-            if (listing == null) {
-                return {};
-            }
-
-            if (!listing.elm.id.startsWith('mbuyorder_') && !listing.elm.id.startsWith('mybuyorder_')) {
-                return {};
-            }
-
-            const amount = parseInt($('.market_listing_buyorder_qty', listing.elm).text().trim());
-            const price = getPriceValueAsInt($('.market_listing_price', listing.elm)[0].innerText);
-
-            return { amount, price };
-        }
-
-        // Adds market item listings.
-        function addMarketListings(market_listing_see) {
-            market_listing_see.addClass('list');
-
-            $('.market_listing_table_header', market_listing_see.parent()).
-                append('<input class="search" id="market_name_search" placeholder="Search..." />');
-
-            const options = {
-                valueNames: [
-                    'market_listing_game_name',
-                    'market_listing_item_name_link',
-                    'market_listing_price',
-                    'market_listing_listed_date',
-                    {
-                        name: 'market_listing_item_name',
-                        attr: 'id'
-                    }
-                ]
-            };
-
-            try {
-                const list = new List(market_listing_see.parent().get(0), options);
-                list.on('searchComplete', updateMarketSelectAllButton);
-                marketLists.push(list);
-            } catch (e) {
-                console.error(e);
-            }
-        }
-
-        // Adds checkboxes to market listings.
-        function addMarketCheckboxes() {
-            $('.market_listing_row').each(function () {
-                // Don't add it again, one time is enough.
-                if ($('.market_listing_select', this).length == 0) {
-                    $('.market_listing_cancel_button', $(this)).append('<div class="market_listing_select">' +
-                        '<input type="checkbox" class="market_select_item"/>' +
-                        '</div>');
-
-                    $('.market_select_item', this).change(() => {
-                        updateMarketSelectAllButton();
-                    });
-                }
-            });
-        }
-
-        // Process the market listings.
-        function processMarketListings() {
-            addMarketCheckboxes();
-
-            if (currentPage == PAGE_MARKET) {
-                // Load the market listings.
-                let currentCount = 0;
-                let totalCount = 0;
-
-                if (typeof unsafeWindow.g_oMyListings !== 'undefined' && unsafeWindow.g_oMyListings != null && unsafeWindow.g_oMyListings.m_cTotalCount != null) {
-                    totalCount = unsafeWindow.g_oMyListings.m_cTotalCount;
-                } else {
-                    totalCount = parseInt($('#my_market_selllistings_number').text());
-                }
-
-                if (isNaN(totalCount) || totalCount == 0) {
-                    fillMarketListingsQueue();
-                    return;
-                }
-
-                $('#tabContentsMyActiveMarketListingsRows').html(''); // Clear the default listings.
-                $('#tabContentsMyActiveMarketListingsRows').hide(); // Hide all listings until everything has been loaded.
-
-                // Hide Steam's paging controls.
-                $('#tabContentsMyActiveMarketListings_ctn').hide();
-                $('.market_pagesize_options').hide();
-
-                // Show the spinner so the user knows that something is going on.
-                renderSpinner('Loading market listings');
-
-                while (currentCount < totalCount) {
-                    marketListingsItemsQueue.push(currentCount);
-                    increaseMarketProgressMax();
-                    currentCount += 100;
-                }
-            } else {
-                // This is on a market item page.
-                $('.market_home_listing_table').each(function () {
-                    // Not on 'x requests to buy at y,yy or lower'.
-                    if ($('#market_buyorder_info_show_details', $(this)).length > 0) {
-                        return;
-                    }
-
-                    $(this).children().last().wrap('<div class="market_listing_see"></div>');
-                    const marketListing = $('.market_listing_see', this).last();
-                    const container = $('.market_listing_row', marketListing)?.parent();
-
-                    if (marketListing[0]?.childElementCount > 0 && container != null && container.length > 0) {
-                        addMarketListings(container);
-                        sortMarketListings($(this), false, false, true);
-                    }
-                });
-
-                $('#tabContentsMyActiveMarketListingsRows > .market_listing_row').each(function () {
-                    const listingid = $(this).attr('id').replace('mylisting_', '').replace('mybuyorder_', '').replace('mbuyorder_', '');
-                    const assetInfo = getAssetInfoFromListingId(listingid);
-
-                    // There's only one item in the g_rgAssets on a market listing page.
-                    let existingAsset = null;
-                    for (const appid in unsafeWindow.g_rgAssets) {
-                        for (const contextid in unsafeWindow.g_rgAssets[appid]) {
-                            for (const assetid in unsafeWindow.g_rgAssets[appid][contextid]) {
-                                existingAsset = unsafeWindow.g_rgAssets[appid][contextid][assetid];
-                                break;
-                            }
-                        }
-                    }
-
-                    // appid and contextid are identical, only the assetid is different for each asset.
-                    unsafeWindow.g_rgAssets[assetInfo.appid][assetInfo.contextid][assetInfo.assetid] = existingAsset;
-                    marketListingsQueue.push({
-                        listingid,
-                        appid: assetInfo.appid,
-                        contextid: assetInfo.contextid,
-                        assetid: assetInfo.assetid
-                    });
-                    increaseMarketProgressMax();
-                });
-            }
-        }
-
-        // Update the select/deselect all button on the market.
-        function updateMarketSelectAllButton() {
-            $('.market_listing_buttons').each(function () {
-                const selectionGroup = $(this).parent().parent();
-                let invert = $('.market_select_item:checked', selectionGroup).length == $('.market_select_item', selectionGroup).length;
-                if ($('.market_select_item', selectionGroup).length == 0) { // If there are no items to select, keep it at Select all.
-                    invert = false;
-                }
-                $('.select_all > span', selectionGroup).text(invert ? 'Deselect all' : 'Select all');
-            });
-        }
-
-        // Sort the market listings.
-        function sortMarketListings(elem, isPrice, isDateOrQuantity, isName) {
-            const list = getListFromContainer(elem);
-            if (list == null) {
-                logConsole('Invalid parameter, could not find a list matching elem.');
-                return;
-            }
-
-            // Change sort order (asc/desc).
-            let asc = true;
-
-            // (Re)set the asc/desc arrows.
-            const arrow_down = '▼';
-            const arrow_up = '▲';
-
-            $('.market_listing_table_header > span', elem).each(function () {
-                if ($(this).hasClass('market_listing_edit_buttons')) {
-                    return;
-                }
-
-                if ($(this).text().includes(arrow_up)) {
-                    asc = false;
-                }
-
-                $(this).text($(this).text().replace(` ${arrow_down}`, '').replace(` ${arrow_up}`, ''));
-            });
-
-            let market_listing_selector;
-            if (isPrice) {
-                market_listing_selector = $('.market_listing_table_header', elem).children().eq(1);
-            } else if (isDateOrQuantity) {
-                market_listing_selector = $('.market_listing_table_header', elem).children().eq(2);
-            } else if (isName) {
-                market_listing_selector = $('.market_listing_table_header', elem).children().eq(3);
-            }
-            market_listing_selector.text(`${market_listing_selector.text()} ${asc ? arrow_up : arrow_down}`);
-
-            if (list.sort == null) {
-                return;
-            }
-
-            const isBuyOrder = list.list.querySelectorAll('.market_listing_buyorder_qty').length >= 1;
-
-            if (isName) {
-                list.sort('', {
-                    order: asc ? 'asc' : 'desc',
-                    sortFunction: function (a, b) {
-                        if (a.values().market_listing_game_name.toLowerCase().
-                            localeCompare(b.values().market_listing_game_name.toLowerCase()) ==
-                            0) {
-                            return a.values().market_listing_item_name_link.toLowerCase().
-                                localeCompare(b.values().market_listing_item_name_link.toLowerCase());
-                        }
-                        return a.values().market_listing_game_name.toLowerCase().
-                            localeCompare(b.values().market_listing_game_name.toLowerCase());
-                    }
-                });
-            } else if (isDateOrQuantity) {
-                const currentMonth = luxon.DateTime.local().month;
-
-                if (isBuyOrder) {
-                    list.sort('market_listing_buyorder_qty', {
-                        order: asc ? 'asc' : 'desc',
-                        sortFunction: function (a, b) {
-                            const quantityA = a.elm.querySelector('.market_listing_buyorder_qty').innerText;
-                            const quantityB = b.elm.querySelector('.market_listing_buyorder_qty').innerText;
-
-                            return quantityA - quantityB;
-                        }
-                    });
-                } else {
-                    list.sort('market_listing_listed_date', {
-                        order: asc ? 'asc' : 'desc',
-                        sortFunction: function (a, b) {
-                            let firstDate = luxon.DateTime.fromString(a.values().market_listing_listed_date.trim(), 'd MMM');
-                            let secondDate = luxon.DateTime.fromString(b.values().market_listing_listed_date.trim(), 'd MMM');
-
-                            if (firstDate == null || secondDate == null) {
-                                return 0;
-                            }
-
-                            if (firstDate.month > currentMonth) {
-                                firstDate = firstDate.plus({ years: -1 });
-                            }
-                            if (secondDate.month > currentMonth) {
-                                secondDate = secondDate.plus({ years: -1 });
-                            }
-
-                            if (firstDate > secondDate) {
-                                return 1;
-                            }
-                            if (firstDate === secondDate) {
-                                return 0;
-                            }
-                            return -1;
-                        }
-                    });
-                }
-            } else if (isPrice) {
-                list.sort('market_listing_price', {
-                    order: asc ? 'asc' : 'desc',
-                    sortFunction: function (a, b) {
-                        if (!isBuyOrder) {
-                            let listingPriceA = $(a.values().market_listing_price).text();
-                            listingPriceA = listingPriceA.substr(0, listingPriceA.indexOf('('));
-
-                            let listingPriceB = $(b.values().market_listing_price).text();
-                            listingPriceB = listingPriceB.substr(0, listingPriceB.indexOf('('));
-
-                            const firstPrice = getPriceValueAsInt(listingPriceA);
-                            const secondPrice = getPriceValueAsInt(listingPriceB);
-
-                            return firstPrice - secondPrice;
-                        } else {
-                            const priceA = getPriceValueAsInt(a.elm.querySelector('div:nth-child(3) > span:nth-child(1) > span:nth-child(1)').innerText);
-                            const priceB = getPriceValueAsInt(b.elm.querySelector('div:nth-child(3) > span:nth-child(1) > span:nth-child(1)').innerText);
-
-                            return priceA - priceB;
-                        }
-                    }
-                });
-            }
-        }
-
-        function getListFromContainer(group) {
-            for (let i = 0; i < marketLists.length; i++) {
-                if (group[0].contains(marketLists[i].listContainer)) {
-                    return marketLists[i];
-                }
-            }
-        }
-
-        function getListingFromLists(listingid) {
-            // Sometimes listing ids are contained in multiple lists (?), use the last one available as this is the one we're most likely interested in.
-            for (let i = marketLists.length - 1; i >= 0; i--) {
-                let values = marketLists[i].get('market_listing_item_name', `mylisting_${listingid}_name`);
-                if (values != null && values.length > 0) {
-                    return values[0];
-                }
-
-                values = marketLists[i].get('market_listing_item_name', `mbuyorder_${listingid}_name`);
-                if (values != null && values.length > 0) {
-                    return values[0];
-                }
-            }
-
-
-        }
-
-        function removeListingFromLists(listingid) {
-            for (let i = 0; i < marketLists.length; i++) {
-                marketLists[i].remove('market_listing_item_name', `mylisting_${listingid}_name`);
-                marketLists[i].remove('market_listing_item_name', `mbuyorder_${listingid}_name`);
-            }
-        }
-
-        // Initialize the market UI.
-        function initializeMarketUI() {
-            $('.market_header_text').append('<progress id="see_market_progress" value="1" max="1" hidden>');
-            marketProgressBar = document.getElementById('see_market_progress');
-
-            // Sell orders.
-            $('.my_market_header').first().append(`<div class="market_listing_buttons">
-                <a class="item_market_action_button item_market_action_button_green select_all market_listing_button">
-                    <span class="item_market_action_button_contents">Select all</span>
-                </a>
-                <a class="item_market_action_button item_market_action_button_green select_five_from_page market_listing_button">
-                    <span class="item_market_action_button_contents">Select 5</span>
-                </a>
-                <a class="item_market_action_button item_market_action_button_green select_twentyfive_from_page market_listing_button">
-                    <span class="item_market_action_button_contents">Select 25</span>
-                </a>
-                <a class="item_market_action_button item_market_action_button_green remove_selected market_listing_button">
-                    <span class="item_market_action_button_contents">Remove selected</span>
-                </a>
-                <a class="item_market_action_button item_market_action_button_green relist_selected market_listing_button" style="margin-left:auto">
-                    <span class="item_market_action_button_contents">Relist selected</span>
-                </a>
-                <a class="item_market_action_button item_market_action_button_green relist_overpriced market_listing_button">
-                    <span class="item_market_action_button_contents">Relist overpriced</span>
-                </a>
-                <a class="item_market_action_button item_market_action_button_green select_overpriced market_listing_button">
-                    <span class="item_market_action_button_contents">Select overpriced</span>
-                </a>
-            </div>`);
-
-            // Listings confirmations and buy orders.
-            $('.my_market_header').slice(1).append(`<div class="market_listing_buttons">
-                <a class="item_market_action_button item_market_action_button_green select_all market_listing_button">
-                    <span class="item_market_action_button_contents">Select all</span>
-                </a>
-                <a class="item_market_action_button item_market_action_button_green remove_selected market_listing_button">
-                    <span class="item_market_action_button_contents">Remove selected</span>
-                </a>
-            </div>`);
-
-            $('.market_listing_table_header').on('click', 'span', function () {
-                if ($(this).hasClass('market_listing_edit_buttons') || $(this).hasClass('item_market_action_button_contents')) {
-                    return;
-                }
-
-                const isPrice = $('.market_listing_table_header', $(this).parent().parent()).children().eq(1).text() == $(this).text();
-                const isDate = $('.market_listing_table_header', $(this).parent().parent()).children().eq(2).text() == $(this).text();
-                const isName = $('.market_listing_table_header', $(this).parent().parent()).children().eq(3).text() == $(this).text();
-
-                sortMarketListings($(this).parent().parent(), isPrice, isDate, isName);
-            });
-
-            $('.select_all').on('click', '*', function () {
-                const selectionGroup = $(this).parent().parent().parent().parent();
-                const marketList = getListFromContainer(selectionGroup);
-
-                if (marketList == null) {
-                    return;
-                }
-
-                const invert = $('.market_select_item:checked', selectionGroup).length == $('.market_select_item', selectionGroup).length;
-
-                for (let i = 0; i < marketList.matchingItems.length; i++) {
-                    $('.market_select_item', marketList.matchingItems[i].elm).prop('checked', !invert);
-                }
-
-                updateMarketSelectAllButton();
-            });
-
-            $('.select_five_from_page').on('click', '*', function () {
-                const selectionGroup = $(this).parent().parent().parent().parent();
-                const marketList = getListFromContainer(selectionGroup);
-
-                if (marketList == null) {
-                    return;
-                }
-
-                let count = 0;
-                for (let i = 0; i < marketList.matchingItems.length; i++) {
-                    if (count == 5) {
-                        break;
-                    }
-                    if (!$('.market_select_item', marketList.matchingItems[i].elm).prop('checked')) {
-                        $('.market_select_item', marketList.matchingItems[i].elm).prop('checked', true);
-                        count += 1;
-                    }
-                }
-
-                updateMarketSelectAllButton();
-            });
-
-            $('.select_twentyfive_from_page').on('click', '*', function () {
-                const selectionGroup = $(this).parent().parent().parent().parent();
-                const marketList = getListFromContainer(selectionGroup);
-
-                if (marketList == null) {
-                    return;
-                }
-
-                let count = 0;
-                for (let i = 0; i < marketList.matchingItems.length; i++) {
-                    if (count == 25) {
-                        break;
-                    }
-                    if (!$('.market_select_item', marketList.matchingItems[i].elm).prop('checked')) {
-                        $('.market_select_item', marketList.matchingItems[i].elm).prop('checked', true);
-                        count += 1;
-                    }
-                }
-
-                updateMarketSelectAllButton();
-            });
-
-            $('.select_overpriced').on('click', '*', function () {
-                const selectionGroup = $(this).parent().parent().parent().parent();
-                const marketList = getListFromContainer(selectionGroup);
-
-                if (marketList == null) {
-                    return;
-                }
-
-                for (let i = 0; i < marketList.matchingItems.length; i++) {
-                    if ($(marketList.matchingItems[i].elm).hasClass('overpriced')) {
-                        $('.market_select_item', marketList.matchingItems[i].elm).prop('checked', true);
-                    }
-                }
-
-                $('.market_listing_row', selectionGroup).each(function () {
-                    if ($(this).hasClass('overpriced')) {
-                        $('.market_select_item', $(this)).prop('checked', true);
-                    }
-                });
-
-                updateMarketSelectAllButton();
-            });
-
-            $('.remove_selected').on('click', '*', function () {
-                const selectionGroup = $(this).parent().parent().parent().parent();
-                const marketList = getListFromContainer(selectionGroup);
-
-                if (marketList == null) {
-                    return;
-                }
-
-                for (let i = 0; i < marketList.matchingItems.length; i++) {
-                    if ($('.market_select_item', $(marketList.matchingItems[i].elm)).prop('checked')) {
-                        const listingid = replaceNonNumbers(marketList.matchingItems[i].values().market_listing_item_name);
-
-                        const listingUI = $(getListingFromLists(listingid).elm);
-                        listingUI.addClass('removing');
-
-                        marketRemoveQueue.push(listingid);
-                        increaseMarketProgressMax();
-                    }
-                }
-            });
-
-            $('.market_relist_auto').change(() => {
-                setSetting(SETTING_RELIST_AUTOMATICALLY, $('.market_relist_auto').is(':checked') ? 1 : 0);
-            });
-
-            $('.relist_overpriced').on('click', '*', function () {
-                const selectionGroup = $(this).parent().parent().parent().parent();
-                const marketList = getListFromContainer(selectionGroup);
-
-                if (marketList == null) {
-                    return;
-                }
-
-                for (let i = 0; i < marketList.matchingItems.length; i++) {
-                    if ($(marketList.matchingItems[i].elm).hasClass('overpriced')) {
-                        const listingid = replaceNonNumbers(marketList.matchingItems[i].values().market_listing_item_name);
-                        queueOverpricedItemListing(listingid);
-                    }
-                }
-            });
-
-            $('.relist_selected').on('click', '*', function () {
-                const selectionGroup = $(this).parent().parent().parent().parent();
-                const marketList = getListFromContainer(selectionGroup);
-
-                if (marketList == null) {
-                    return;
-                }
-
-                for (let i = 0; i < marketList.matchingItems.length; i++) {
-                    if ($(marketList.matchingItems[i].elm) && $('.market_select_item', $(marketList.matchingItems[i].elm)).prop('checked')) {
-                        const listingid = replaceNonNumbers(marketList.matchingItems[i].values().market_listing_item_name);
-                        queueOverpricedItemListing(listingid);
-                    }
-                }
-            });
-
-            $('#see_settings').remove();
-            $('#global_action_menu').prepend('<span id="see_settings"><a href="javascript:void(0)">⬖ Steam Economy Enhancer</a></span>');
-            $('#see_settings').on('click', '*', () => openSettings());
-
-            processMarketListings();
-            initializeMarketHistoryUI();
-        }
-    }
-
-    // Initialize the market history UI.
-    function initializeMarketHistoryUI() {
-        // Use jquery-observe (already included in SEE) to listen for AJAX DOM updates
-        $('#tabContentsMyMarketHistory').observe('childlist subtree', () => {
-            const controlsDiv = $('#tabContentsMyMarketHistory_controls');
-
-            // Ensure the controls exist and we haven't already injected our jumper
-            if (controlsDiv.length > 0 && $('#see_page_jump').length === 0) {
-                const jumpContainer = $('<span id="see_page_jump"></span>');
-                const input = $('<input type="number" min="1" placeholder="Page" />');
-                const btn = $('<span class="btn_green_white_innerfade btn_small" style="cursor: pointer;"><span>Jump</span></span>');
-
-                jumpContainer.append(input).append(btn);
-                controlsDiv.append(jumpContainer);
-
-                btn.on('click', () => {
-                    const targetPage = parseInt(input.val());
-                    if (isNaN(targetPage) || targetPage < 1) {
-                        return; // Fail silently
-                    }
-                    const targetIndex = targetPage - 1;
-
-                    if (typeof unsafeWindow.g_oMyHistory !== 'undefined') {
-                        unsafeWindow.g_oMyHistory.GoToPage(targetIndex);
-                    }
-                });
-
-                input.on('keypress', (e) => {
-                    if (e.which === 13) { // Enter key
-                        btn.click();
-                    }
-                });
-            }
-        });
-    }
     //#endregion
 
     //#region Tradeoffers
@@ -3783,6 +5433,7 @@
             for (const child in activeInventory.rgChildInventories) {
                 for (const key in activeInventory.rgChildInventories[child].rgInventory) {
                     const value = activeInventory.rgChildInventories[child].rgInventory[key];
+
                     if (typeof value === 'object') {
                         // Merges the description in the normal object, this is done to keep the layout consistent with the market page, which is also flattened.
                         Object.assign(value, value.description);
@@ -3797,6 +5448,7 @@
             // Some inventories (e.g. BattleBlock Theater) do not have child inventories, they have just one.
             for (const key in activeInventory.rgInventory) {
                 const value = activeInventory.rgInventory[key];
+
                 if (typeof value === 'object') {
                     // Merges the description in the normal object, this is done to keep the layout consistent with the market page, which is also flattened.
                     Object.assign(value, value.description);
@@ -3813,16 +5465,20 @@
         function sumTradeOfferAssets(assets, user) {
             const total = {};
             let totalPrice = 0;
+
             for (let i = 0; i < assets.length; i++) {
                 const rgItem = user.findAsset(assets[i].appid, assets[i].contextid, assets[i].assetid);
 
                 let text = '';
+
                 if (rgItem != null) {
                     if (rgItem.element) {
                         const inventoryPriceElements = $('.inventory_item_price', rgItem.element);
+
                         if (inventoryPriceElements.length) {
                             const firstPriceElement = inventoryPriceElements[0];
                             const classes = $(firstPriceElement).attr('class').split(' ');
+
                             for (const c in classes) {
                                 if (classes[c].toString().includes('price_')) {
                                     const price = parseInt(classes[c].toString().replace('price_', ''));
@@ -3857,6 +5513,7 @@
             }
 
             const sortable = [];
+
             for (const item in total) {
                 sortable.push([
                     item,
@@ -3870,10 +5527,12 @@
 
             let totalText = `<strong>Number of unique items: ${sortable.length}, worth ${formatPrice(totalPrice)}<br/><br/></strong>`;
             let totalNumOfItems = 0;
+
             for (let i = 0; i < sortable.length; i++) {
-                totalText += `${sortable[i][1]}x ${sortable[i][0]}<br/>`;
+                totalText += `${sortable[i][1]}x ${$('<span>').text(sortable[i][0]).html()}<br/>`;
                 totalNumOfItems += sortable[i][1];
             }
+
             totalText += `<br/><strong>Total items: ${totalNumOfItems}</strong><br/>`;
 
             return totalText;
@@ -3886,16 +5545,20 @@
     function hasLoadedAllTradeOfferItems() {
         for (let i = 0; i < unsafeWindow.g_rgCurrentTradeStatus.them.assets.length; i++) {
             const asset = unsafeWindow.UserThem.findAsset(unsafeWindow.g_rgCurrentTradeStatus.them.assets[i].appid, unsafeWindow.g_rgCurrentTradeStatus.them.assets[i].contextid, unsafeWindow.g_rgCurrentTradeStatus.them.assets[i].assetid);
+
             if (asset == null) {
                 return false;
             }
         }
+
         for (let i = 0; i < unsafeWindow.g_rgCurrentTradeStatus.me.assets.length; i++) {
             const asset = unsafeWindow.UserYou.findAsset(unsafeWindow.g_rgCurrentTradeStatus.me.assets[i].appid, unsafeWindow.g_rgCurrentTradeStatus.me.assets[i].contextid, unsafeWindow.g_rgCurrentTradeStatus.me.assets[i].assetid);
+
             if (asset == null) {
                 return false;
             }
         }
+
         return true;
 
     }
@@ -3908,14 +5571,17 @@
 
             const updateInventoryPricesInTrade = function () {
                 const items = [];
+
                 for (let i = 0; i < unsafeWindow.g_rgCurrentTradeStatus.them.assets.length; i++) {
                     const asset = unsafeWindow.UserThem.findAsset(unsafeWindow.g_rgCurrentTradeStatus.them.assets[i].appid, unsafeWindow.g_rgCurrentTradeStatus.them.assets[i].contextid, unsafeWindow.g_rgCurrentTradeStatus.them.assets[i].assetid);
                     items.push(asset);
                 }
+
                 for (let i = 0; i < unsafeWindow.g_rgCurrentTradeStatus.me.assets.length; i++) {
                     const asset = unsafeWindow.UserYou.findAsset(unsafeWindow.g_rgCurrentTradeStatus.me.assets[i].appid, unsafeWindow.g_rgCurrentTradeStatus.me.assets[i].contextid, unsafeWindow.g_rgCurrentTradeStatus.me.assets[i].assetid);
                     items.push(asset);
                 }
+
                 setInventoryPrices(items);
             };
 
@@ -3925,6 +5591,7 @@
                 }
 
                 const currentTradeOfferSum = unsafeWindow.g_rgCurrentTradeStatus.me.assets.length + unsafeWindow.g_rgCurrentTradeStatus.them.assets.length;
+
                 if (lastTradeOfferSum != currentTradeOfferSum) {
                     updateInventoryPricesInTrade();
                 }
@@ -4020,94 +5687,247 @@
     //#endregion
 
     //#region Settings
+    function placeSettingsEntry(entry, requireInstall = false) {
+        const actions = document.getElementById('global_action_menu');
+        const install = [...document.querySelectorAll('#global_header a[href], #global_action_menu a[href], header a[href], [role=banner] a[href]')].find(link => {
+            // Store navigation also has an About link. It must never receive the
+            // settings entry, even though it shares the install button's URL.
+            if (link.closest('nav, ul, menu, dialog, [role=navigation], [role=menu], [hidden], [aria-hidden=true]')) {
+                return false;
+            }
+
+            try {
+                const url = new URL(link.href, location.origin);
+                return url.hostname === 'store.steampowered.com' && /^\/about\/?$/.test(url.pathname);
+            } catch {
+                return false;
+            }
+        });
+
+        if (requireInstall && !install) {
+            return false;
+        }
+
+        if (install && entry.classList.contains('see-settings-entry')) {
+            const font = getComputedStyle(install);
+
+            for (const property of ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'fontStretch', 'fontVariant', 'letterSpacing']) {
+                if (font[property] && entry.style[property] !== font[property]) {
+                    entry.style[property] = font[property];
+                }
+            }
+        }
+
+        let target = install;
+
+        if (actions && (!install || actions.contains(install))) {
+            while (target && target.parentElement !== actions) {
+                target = target.parentElement;
+            }
+
+            target ||= actions.firstElementChild;
+
+            if (target === entry) {
+                return true;
+            }
+
+            if (entry.parentElement !== actions || target && entry.nextElementSibling !== target) {
+                actions.insertBefore(entry, target);
+            }
+
+            return true;
+        }
+
+        if (target) {
+            // Keep the entry outside Steam's install-button wrapper/background.
+            if (target.parentElement.tagName === 'DIV' && target.parentElement.childElementCount === 1) {
+                target = target.parentElement;
+            }
+
+            if (entry.nextElementSibling !== target) {
+                target.before(entry);
+            }
+
+            return true;
+        }
+
+        return false;
+    }
+
+    function injectSettingsStyles() {
+        injectCss(`
+            #see_settings { background:#26566c; margin-right:10px; height:24px; line-height:24px; display:inline-block; padding:0 6px; }
+            #see_settings_modal select, #see_settings_modal input[type=number] { background-color:black; color:white; border:transparent; padding:4px 8px; }
+            #see_settings_modal input[type=number] { width:100px; }
+            #see_settings_modal input[type=checkbox] { width:16px; height:16px; vertical-align:middle; accent-color:#000; }
+            .see-button-settings { margin-top:20px; }
+            .see-button-settings label { display:block; margin:6px 0; }
+
+            .see-settings-entry { display:inline-block; flex-shrink:0; white-space:nowrap; font:inherit; vertical-align:middle; }
+            .see-settings-entry button { appearance:none; background:none; border:0; border-radius:0; padding:0; margin:0; height:24px; font:inherit; letter-spacing:inherit; line-height:24px; color:#ebebeb; cursor:pointer; }
+            .see-settings-entry button:hover:not(:disabled) { color:#fff; }
+            .see-settings-entry button:disabled { opacity:.5; cursor:default; }
+            .see-settings-entry button:focus-visible { outline:2px solid #66c0f4; outline-offset:2px; }
+
+            /* Steam inventory's native newmodal appearance, scoped to our SSR fallback. */
+            dialog.see-settings-dialog { position:fixed; inset:0; margin:auto; padding:0; border:0; border-radius:0; width:max-content; min-width:min(500px, calc(100vw - 32px)); max-width:min(900px, calc(100vw - 32px)); max-height:calc(100vh - 48px); background:radial-gradient(circle at top left, rgba(74,81,92,.4) 0%, rgba(75,81,92,0) 60%), #25282e; box-shadow:0 0 10px #000; color:#acb2b8; font-family:"Motiva Sans",Arial,sans-serif; font-weight:400; }
+            dialog.see-settings-dialog[open] { display:flex; flex-direction:column; }
+            .see-settings-dialog::backdrop { background:rgba(0,0,0,.8); }
+            .see-settings-dialog .modal_top_bar { height:1px; flex-shrink:0; background:linear-gradient(to right, #00ccff, #3366ff); }
+            .see-settings-dialog .newmodal_header_border { flex-shrink:0; }
+            .see-settings-dialog .newmodal_header { position:relative; text-align:left; font-size:22px; font-weight:700; color:#fff; }
+            .see-settings-dialog .title_text { display:block; padding:24px 24px 0; }
+            .see-settings-dialog .newmodal_close { position:absolute; top:9px; right:9px; width:16px; height:16px; margin:0; padding:0; border:0; background:none; color:#fff; font:20px/16px Arial,sans-serif; cursor:pointer; opacity:.7; }
+            .see-settings-dialog .newmodal_close:hover { opacity:1; }
+            .see-settings-dialog .newmodal_content_border { display:flex; min-height:0; padding:0 1px 1px; }
+            .see-settings-dialog .newmodal_content { box-sizing:border-box; width:100%; padding:24px; overflow:auto; overflow-wrap:break-word; font-size:16px; line-height:21px; }
+            .see-settings-dialog .newmodal_content p { font-size:16px; line-height:19px; color:#acb2b8; }
+            .see-settings-dialog .newmodal_buttons { text-align:right; }
+            .see-settings-dialog .newmodal_buttons button { appearance:none; display:inline-block; padding:1px; border:0; border-radius:2px; margin:12px 0 0 12px; background:transparent; font:inherit; cursor:pointer; }
+            .see-settings-dialog .newmodal_buttons button > span { display:block; border-radius:2px; padding:0 15px; font-size:15px; line-height:30px; }
+            .see-settings-dialog .btn_green_steamui { color:#d2efa9; text-shadow:1px 1px 0 rgba(0,0,0,.3); }
+            .see-settings-dialog .btn_green_steamui > span { background:linear-gradient(to right, #75b022 5%, #588a1b 95%); }
+            .see-settings-dialog .btn_green_steamui:hover > span { background:linear-gradient(to right, #8ed629 5%, #6aa621 95%); }
+            .see-settings-dialog .btn_grey_steamui { color:#dfe3e6; }
+            .see-settings-dialog .btn_grey_steamui > span { background:#32363f; box-shadow:2px 2px 5px rgba(0,0,0,.2); }
+            .see-settings-dialog .btn_grey_steamui:hover > span { background:#464d58; box-shadow:2px 2px 15px rgba(0,0,0,.5); }
+            .see-settings-dialog .newmodal_buttons button:hover { color:#fff; }
+            .see-settings-dialog button:focus-visible { outline:2px solid #66c0f4; outline-offset:2px; }
+        `);
+    }
+
+    function createSettingsForm() {
+        const form = document.createElement('div');
+        form.id = 'see_settings_modal';
+
+        const rows = [
+            { label: 'Calculate prices as the:', field: 'select', id: SETTING_PRICE_ALGORITHM },
+            { label: 'Hours to use for the average history calculated price:', type: 'number', id: SETTING_PRICE_HISTORY_HOURS, step: '2' },
+            { label: 'The value to add to the calculated price (minimum and maximum are respected):', type: 'number', id: SETTING_PRICE_OFFSET, step: '0.01' },
+            { label: 'Use the second lowest sell listing when the lowest sell listing has a low quantity:', type: 'checkbox', id: SETTING_PRICE_IGNORE_LOWEST_Q },
+            { label: 'Don\'t check market listings with prices of and below:', type: 'number', id: SETTING_PRICE_MIN_CHECK_PRICE, step: '0.01' },
+            { label: 'Don\'t list market listings with prices of and below:', type: 'number', id: SETTING_PRICE_MIN_LIST_PRICE, step: '0.01' },
+            { label: 'Show sell-listing price colors:', type: 'checkbox', id: SETTING_MARKET_PRICE_COLORS, gap: true },
+            { label: 'Show price labels in inventory:', type: 'checkbox', id: SETTING_INVENTORY_PRICE_LABELS },
+            { label: 'Show price labels in trade offers:', type: 'checkbox', id: SETTING_TRADEOFFER_PRICE_LABELS },
+            { label: 'Show quick sell info and buttons:', type: 'checkbox', id: SETTING_QUICK_SELL_BUTTONS }
+        ];
+
+        const algorithmOptions = [
+            [1, 'Maximum of the average history and lowest sell listing'],
+            [2, 'Lowest sell listing'],
+            [3, 'Highest current buy order or lowest sell listing'],
+            [4, 'Average history only']
+        ];
+
+        const algorithm = getSettingWithDefault(SETTING_PRICE_ALGORITHM);
+
+        rows.forEach((row, index) => {
+            const div = document.createElement('div');
+
+            if (index > 0) {
+                div.style.marginTop = row.gap ? '24px' : '6px';
+            }
+
+            div.append(document.createTextNode(`${row.label}\u00a0`));
+
+            const field = document.createElement(row.field || 'input');
+            field.id = row.id;
+
+            if (row.field === 'select') {
+                for (const [value, text] of algorithmOptions) {
+                    const option = document.createElement('option');
+                    option.value = String(value);
+                    option.textContent = text;
+                    option.selected = value == algorithm;
+                    field.append(option);
+                }
+            } else {
+                field.type = row.type;
+
+                if (row.step != null) {
+                    field.step = row.step;
+                }
+
+                if (row.type === 'checkbox') {
+                    field.checked = getSettingWithDefault(row.id) == 1;
+                }
+            }
+
+            div.append(field);
+            form.append(div);
+        });
+
+        const limitRows = [
+            ['NORMAL', 'price for normal cards', '24px'],
+            ['FOIL', 'price for foil cards', '6px'],
+            ['MISC', 'price for other items', '6px']
+        ];
+
+        for (const [category, label, margin] of limitRows) {
+            const div = document.createElement('div');
+            div.style.marginTop = margin;
+            div.append(document.createTextNode('Minimum:\u00a0'));
+
+            const min = document.createElement('input');
+            min.type = 'number';
+            min.step = '0.01';
+            min.id = `SETTING_MIN_${category}_PRICE`;
+            div.append(min, document.createTextNode('\u00a0and maximum:\u00a0'));
+
+            const max = document.createElement('input');
+            max.type = 'number';
+            max.step = '0.01';
+            max.id = `SETTING_MAX_${category}_PRICE`;
+            div.append(max, document.createTextNode(`\u00a0${label}`));
+
+            form.append(div);
+        }
+
+        const visibility = document.createElement('fieldset');
+        visibility.className = 'see-button-settings';
+        const legend = document.createElement('legend');
+        legend.textContent = 'Inventory action buttons';
+        visibility.append(legend);
+
+        for (const setting of inventoryButtonSettings) {
+            const label = document.createElement('label');
+            const checkbox = document.createElement('input');
+            checkbox.type = 'checkbox';
+            checkbox.id = setting.key;
+            checkbox.checked = getSettingWithDefault(setting.key) == 1;
+            label.append(checkbox, document.createTextNode(` ${setting.label}`));
+            visibility.append(label);
+        }
+
+        form.append(visibility);
+
+        for (const field of form.querySelectorAll('input[type=number]')) {
+            field.required = true;
+
+            if (field.id !== SETTING_PRICE_OFFSET) {
+                field.min = '0';
+            }
+
+            field.value = getSettingWithDefault(field.id);
+        }
+
+        return form;
+    }
+
+    function saveSettingsForm(form) {
+        for (const field of form.querySelectorAll('input, select')) {
+            if (field.id in settingDefaults) {
+                setSetting(field.id, field.type === 'checkbox' ? Number(field.checked) : field.value);
+            }
+        }
+    }
+
     function openSettings() {
-        const price_options = $(`<div id="see_settings_modal">
-            <div>
-                Calculate prices as the:&nbsp;
-                <select id="${SETTING_PRICE_ALGORITHM}">
-                    <option value="1"${getSettingWithDefault(SETTING_PRICE_ALGORITHM) == 1 ? 'selected="selected"' : ''}>Maximum of the average history and lowest sell listing</option>
-                    <option value="2" ${getSettingWithDefault(SETTING_PRICE_ALGORITHM) == 2 ? 'selected="selected"' : ''}>Lowest sell listing</option>
-                    <option value="3" ${getSettingWithDefault(SETTING_PRICE_ALGORITHM) == 3 ? 'selected="selected"' : ''}>Highest current buy order or lowest sell listing</option>
-                    <option value="4" ${getSettingWithDefault(SETTING_PRICE_ALGORITHM) == 4 ? 'selected="selected"' : ''}>Average history only</option>
-                </select>
-            </div>
-            <div style="margin-top:6px;">
-                Hours to use for the average history calculated price:&nbsp;
-                <input type="number" min="0" step="2" id="${SETTING_PRICE_HISTORY_HOURS}" value=${getSettingWithDefault(SETTING_PRICE_HISTORY_HOURS)}>
-            </div>
-            <div style="margin-top:6px;">
-                The value to add to the calculated price (minimum and maximum are respected):&nbsp;
-                <input type="number" step="0.01" id="${SETTING_PRICE_OFFSET}" value=${getSettingWithDefault(SETTING_PRICE_OFFSET)}>
-            </div>
-            <div style="margin-top:6px">
-                Use the second lowest sell listing when the lowest sell listing has a low quantity:&nbsp;
-                <input type="checkbox" id="${SETTING_PRICE_IGNORE_LOWEST_Q}" ${getSettingWithDefault(SETTING_PRICE_IGNORE_LOWEST_Q) == 1 ? 'checked' : ''}>
-            </div>
-            <div style="margin-top:6px;">
-                Don't check market listings with prices of and below:&nbsp;
-                <input type="number" step="0.01" id="${SETTING_PRICE_MIN_CHECK_PRICE}" value=${getSettingWithDefault(SETTING_PRICE_MIN_CHECK_PRICE)}>
-            </div>
-            <div style="margin-top:6px;">
-                Don't list market listings with prices of and below:&nbsp;
-                <input type="number" step="0.01" id="${SETTING_PRICE_MIN_LIST_PRICE}" value=${getSettingWithDefault(SETTING_PRICE_MIN_LIST_PRICE)}>
-            </div>
-            <div style="margin-top:24px">
-                Show price labels in inventory:&nbsp;
-                <input type="checkbox" id="${SETTING_INVENTORY_PRICE_LABELS}" ${getSettingWithDefault(SETTING_INVENTORY_PRICE_LABELS) == 1 ? 'checked' : ''}>
-            </div>
-            <div style="margin-top:6px">
-                Show price labels in trade offers:&nbsp;
-                <input type="checkbox" id="${SETTING_TRADEOFFER_PRICE_LABELS}" ${getSettingWithDefault(SETTING_TRADEOFFER_PRICE_LABELS) == 1 ? 'checked' : ''}>
-            </div>
-            <div style="margin-top:6px">
-                Show quick sell info and buttons:&nbsp;
-                <input type="checkbox" id="${SETTING_QUICK_SELL_BUTTONS}" ${getSettingWithDefault(SETTING_QUICK_SELL_BUTTONS) == 1 ? 'checked' : ''}>
-            </div>
-            <div style="margin-top:24px;">
-                Minimum:&nbsp;
-                <input type="number" step="0.01" id="${SETTING_MIN_NORMAL_PRICE}" value=${getSettingWithDefault(SETTING_MIN_NORMAL_PRICE)}>
-                &nbsp;and maximum:&nbsp;
-                <input type="number" step="0.01" id="${SETTING_MAX_NORMAL_PRICE}" value=${getSettingWithDefault(SETTING_MAX_NORMAL_PRICE)}>
-                &nbsp;price for normal cards
-            </div>
-            <div style="margin-top:6px;">
-                Minimum:&nbsp;
-                <input type="number" step="0.01" id="${SETTING_MIN_FOIL_PRICE}" value=${getSettingWithDefault(SETTING_MIN_FOIL_PRICE)}>
-                &nbsp;and maximum:&nbsp;
-                <input type="number" step="0.01" id="${SETTING_MAX_FOIL_PRICE}" value=${getSettingWithDefault(SETTING_MAX_FOIL_PRICE)}>
-                &nbsp;price for foil cards
-            </div>
-            <div style="margin-top:6px;">
-                Minimum:&nbsp;
-                <input type="number" step="0.01" id="${SETTING_MIN_MISC_PRICE}" value=${getSettingWithDefault(SETTING_MIN_MISC_PRICE)}>
-                &nbsp;and maximum:&nbsp;
-                <input type="number" step="0.01" id="${SETTING_MAX_MISC_PRICE}" value=${getSettingWithDefault(SETTING_MAX_MISC_PRICE)}>
-                &nbsp;price for other items
-            </div>
-            <div style="margin-top:6px;">
-                Automatically relist overpriced market listings (slow on large inventories):&nbsp;
-                <input id="${SETTING_RELIST_AUTOMATICALLY}" class="market_relist_auto" type="checkbox" ${getSettingWithDefault(SETTING_RELIST_AUTOMATICALLY) == 1 ? 'checked' : ''}>
-            </div>
-        </div>`);
-
-        unsafeWindow.ShowConfirmDialog('Steam Economy Enhancer', price_options).done(() => {
-            setSetting(SETTING_MIN_NORMAL_PRICE, $(`#${SETTING_MIN_NORMAL_PRICE}`, price_options).val());
-            setSetting(SETTING_MAX_NORMAL_PRICE, $(`#${SETTING_MAX_NORMAL_PRICE}`, price_options).val());
-            setSetting(SETTING_MIN_FOIL_PRICE, $(`#${SETTING_MIN_FOIL_PRICE}`, price_options).val());
-            setSetting(SETTING_MAX_FOIL_PRICE, $(`#${SETTING_MAX_FOIL_PRICE}`, price_options).val());
-            setSetting(SETTING_MIN_MISC_PRICE, $(`#${SETTING_MIN_MISC_PRICE}`, price_options).val());
-            setSetting(SETTING_MAX_MISC_PRICE, $(`#${SETTING_MAX_MISC_PRICE}`, price_options).val());
-            setSetting(SETTING_PRICE_OFFSET, $(`#${SETTING_PRICE_OFFSET}`, price_options).val());
-            setSetting(SETTING_PRICE_MIN_CHECK_PRICE, $(`#${SETTING_PRICE_MIN_CHECK_PRICE}`, price_options).val());
-            setSetting(SETTING_PRICE_MIN_LIST_PRICE, $(`#${SETTING_PRICE_MIN_LIST_PRICE}`, price_options).val())
-            setSetting(SETTING_PRICE_ALGORITHM, $(`#${SETTING_PRICE_ALGORITHM}`, price_options).val());
-            setSetting(SETTING_PRICE_IGNORE_LOWEST_Q, $(`#${SETTING_PRICE_IGNORE_LOWEST_Q}`, price_options).prop('checked') ? 1 : 0);
-            setSetting(SETTING_PRICE_HISTORY_HOURS, $(`#${SETTING_PRICE_HISTORY_HOURS}`, price_options).val());
-            setSetting(SETTING_RELIST_AUTOMATICALLY, $(`#${SETTING_RELIST_AUTOMATICALLY}`, price_options).prop('checked') ? 1 : 0);
-            setSetting(SETTING_INVENTORY_PRICE_LABELS, $(`#${SETTING_INVENTORY_PRICE_LABELS}`, price_options).prop('checked') ? 1 : 0);
-            setSetting(SETTING_TRADEOFFER_PRICE_LABELS, $(`#${SETTING_TRADEOFFER_PRICE_LABELS}`, price_options).prop('checked') ? 1 : 0);
-            setSetting(SETTING_QUICK_SELL_BUTTONS, $(`#${SETTING_QUICK_SELL_BUTTONS}`, price_options).prop('checked') ? 1 : 0);
-
+        const form = createSettingsForm();
+        unsafeWindow.ShowConfirmDialog('Steam Economy Enhancer', $(form)).done(() => {
+            saveSettingsForm(form);
+            applyInventoryButtonSettings();
             window.location.reload();
         });
     }
@@ -4124,15 +5944,8 @@
         #listings_group { display: flex; justify-content: space-between; margin-bottom: 8px; }
         #listings_sell { text-align: right; color: #589328; font-weight:600; }
         #listings_buy { text-align: right; color: #589328; font-weight:600; }
-        .market_listing_my_price { height: 50px; padding-right:6px; }
-        .market_listing_edit_buttons.actual_content { width:276px; transition-property: background-color, border-color; transition-timing-function: linear; transition-duration: 0.5s;}
-        .market_listing_buttons { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 6px; padding: 5px; background: rgba(0, 0, 0, 0.4); }
-        .market_listing_label_right { float:right; font-size:12px; margin-top:1px; }
-        .market_listing_select { position: absolute; top: 16px;right: 10px; display: flex; }
-        #market_listing_relist { vertical-align: middle; position: relative; bottom: -1px; right: 2px; }
-        .pick_and_sell_button > a { vertical-align: middle; }
-        .market_relist_auto { margin-bottom: 8px;  }
-        .market_relist_auto_label { margin-right: 6px; }
+        #price_buttons { margin-left: 1rem; margin-top: 1rem; }
+        #sell_button { margin-left: 1rem; margin-bottom: 1rem; }
         .quick_sell { margin-right: 4px; }
 
         .spinner {margin:10px auto;width:50px;height:40px;text-align:center;font-size:10px;}
@@ -4146,22 +5959,14 @@
             20% {transform:scaleY(1.0);}
         }
 
-        #market_name_search { float: right; background: rgba(0, 0, 0, 0.25); color: white; border: none;height: 25px; padding-left: 6px;}
-        .price_option_price { width: 100px }
         .inventory_item_price { top: 0px;position: absolute;right: 0;background: #3571a5;padding: 2px;color: white; font-size:11px; border: 1px solid #666666;}
 
         .see_inventory_buttons {display:flex;flex-wrap:wrap;gap:10px;align-items:start;}
+        [data-see-inventory-hidden] { display:none !important; }
+        .sell_manual { border:0; padding:0; font:inherit; text-align:center; cursor:pointer; }
+        .sell_manual:disabled { opacity:.45; cursor:default; }
         .see_inventory_buttons > .see_inventory_buttons, .see_inventory_buttons > #inventory_items_spinner {flex-basis: 100%;}
-        #see_market_progress { display: block; width: 50%; height: 20px; }
-        #see_market_progress[hidden] { visibility: hidden; }
 
-        #see_settings { background: #26566c; margin-right: 10px; height: 24px; line-height:24px; display:inline-block; padding: 0px 6px; }
-        #see_settings_modal select, #see_settings_modal input[type="number"] { background-color: black; color: white; border: transparent; padding: 4px 8px; }
-        #see_settings_modal input[type="number"] { width: 100px; }
-        #see_settings_modal input[type="checkbox"] { width: 16px; height: 16px; vertical-align: middle; accent-color: #000; }
-
-        #see_page_jump { margin-left: 15px; display: inline-block; }
-        #see_page_jump > input { width: 60px; margin-right: 8px; background-color: #1b2838; color: #fff; border: 1px solid #4582a5; padding: 2px 5px; }
     `);
 
     $(document).ready(() => {
@@ -4174,10 +5979,6 @@
             initializeInventoryUI();
         }
 
-        if (currentPage == PAGE_MARKET || currentPage == PAGE_MARKET_LISTING) {
-            initializeMarketUI();
-        }
-
         if (currentPage == PAGE_TRADEOFFER) {
             initializeTradeOfferUI();
         }
@@ -4185,9 +5986,11 @@
 
     function injectCss(css) {
         const head = document.getElementsByTagName('head')[0];
+
         if (!head) {
             return;
         }
+
         const style = document.createElement('style');
         style.type = 'text/css';
         style.innerHTML = css;
@@ -4196,6 +5999,7 @@
 
     function renderSpinner(text) {
         const { container, spinnerid } = getSpinnerContext();
+
         if (container == null || spinnerid == null) {
             return;
         }
@@ -4218,6 +6022,7 @@
 
     function removeSpinner() {
         const { container, spinnerid } = getSpinnerContext();
+
         if (container == null || spinnerid == null) {
             return;
         }
@@ -4226,24 +6031,12 @@
     }
 
     function getSpinnerContext() {
-        let container = null;
-        let spinnerid = null;
-
-        switch (currentPage) {
-            case PAGE_MARKET:
-                container = $('.my_market_header').eq(0);
-                spinnerid = 'market_listings_spinner';
-                break;
-            case PAGE_INVENTORY:
-                container = $('#inventory_sell_buttons');
-                spinnerid = 'inventory_items_spinner';
-                break;
-            default:
-                break;
+        if (currentPage != PAGE_INVENTORY) {
+            return { container: null, spinnerid: null };
         }
 
-        container = container && container.length > 0 ? container : null;
-        return { container, spinnerid };
+        const container = $('#inventory_sell_buttons');
+        return { container: container.length > 0 ? container : null, spinnerid: 'inventory_items_spinner' };
     }
 
     $.fn.delayedEach = function (timeout, callback, continuous) {
@@ -4253,6 +6046,7 @@
                 if (!continuous) {
                     return;
                 }
+
                 index = 0;
             }
 
