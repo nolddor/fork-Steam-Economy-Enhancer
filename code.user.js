@@ -4,7 +4,7 @@
 // @namespace    https://github.com/Nuklon
 // @author       Nuklon
 // @license      MIT
-// @version      7.5.5
+// @version      7.5.6
 // @description  Enhances the Steam Inventory and Steam Market.
 // @match        https://steamcommunity.com/id/*/inventory*
 // @match        https://steamcommunity.com/profiles/*/inventory*
@@ -630,7 +630,7 @@
 
             state.rows = [];
             state.loadSucceeded = false;
-            state.pricingNotice = '';
+            state.progressNotice = '';
             state.loading = true;
             state.notice = '';
 
@@ -981,8 +981,8 @@
                 state.selectOverpriced.disabled = state.busy || !rows.some(row => priceRating(row) === 'overpriced');
                 state.pricingStatus.replaceChildren();
 
-                if (Array.isArray(state.pricingNotice)) {
-                    for (const part of state.pricingNotice) {
+                if (Array.isArray(state.progressNotice)) {
+                    for (const part of state.progressNotice) {
                         const span = element('span', part.text);
 
                         if (part.rating) {
@@ -992,7 +992,7 @@
                         state.pricingStatus.append(span);
                     }
                 } else {
-                    state.pricingStatus.textContent = state.pricingNotice || '';
+                    state.pricingStatus.textContent = state.progressNotice || '';
                 }
             }
 
@@ -1328,7 +1328,7 @@
                 }
 
                 if (!groups.size) {
-                    state.pricingNotice = 'Some prices could not be checked.';
+                    state.progressNotice = 'Some prices could not be checked.';
                     publish();
                     return;
                 }
@@ -1342,7 +1342,7 @@
                         await pause(1000, signal);
                     }
 
-                    state.pricingNotice = `Checking prices: ${completed} / ${groups.size}`;
+                    state.progressNotice = `Checking prices: ${completed} / ${groups.size}`;
                     publish();
 
                     try {
@@ -1385,7 +1385,7 @@
                 }
 
                 if (failed) {
-                    state.pricingNotice = 'Some prices could not be checked.';
+                    state.progressNotice = 'Some prices could not be checked.';
                 } else {
                     const counts = { overpriced: 0, underpriced: 0, fair: 0, skipped: 0 };
 
@@ -1397,8 +1397,8 @@
                         }
                     }
 
-                    state.pricingNotice = [
-                        { text: 'Prices checked. ' },
+                    state.progressNotice = [
+                        { text: 'Prices checked: ' },
                         { text: `${counts.overpriced} overpriced`, rating: 'overpriced' },
                         { text: ', ' },
                         { text: `${counts.underpriced} underpriced`, rating: 'underpriced' },
@@ -1412,7 +1412,7 @@
                 if (!signal.aborted) {
                     state.rows.filter(row => !checked.has(row) && !row.priceCheckError && !row.priceCheckSkipped)
                         .forEach(row => unavailable(row, `Not checked because the price check stopped: ${error.message}`));
-                    state.pricingNotice = `Price check stopped: ${error.message} Refresh to retry.`;
+                    state.progressNotice = `Price check stopped: ${error.message} Refresh to retry.`;
                 }
             } finally {
                 run.done = true;
@@ -1467,17 +1467,8 @@
                 return;
             }
 
-            const visible = new Set(matches(state).map(row => row.id));
-            const hidden = rows.filter(row => !visible.has(row.id)).length;
-            const hiddenNotice = hidden ? `\nHidden selected items: ${hidden}.` : '';
-            const prompt = state.kind === 'buyorders'
-                ? `Cancel these ${rows.length} buy orders?`
-                : `Remove these ${rows.length} listings?`;
-
-            if (!unsafeWindow.confirm(`${prompt}${hiddenNotice}\n${rows.slice(0, 5).map(row => `${row.name} · ${row.priceText}`).join('\n')}`)) {
-                return;
-            }
-
+            state.priceRun?.controller.abort();
+            state.progressNotice = '';
             state.busy = true;
             renderOrders(state);
             let completed = 0;
@@ -1488,7 +1479,6 @@
                         return;
                     }
 
-                    state.status.textContent = `Cancelling ${completed + 1} / ${rows.length}…`;
                     await cancelOrder(state, row);
                     completed++;
                     state.rows = state.rows.filter(r => r.id !== row.id);
@@ -2524,7 +2514,7 @@
                 for (const state of orderStates()) {
                     state.priceRun?.controller.abort();
                     state.rows.forEach(row => delete row.referencePrice);
-                    state.pricingNotice = '';
+                    state.progressNotice = '';
                     renderOrders(state);
                     checkListingPrices(state);
                 }
