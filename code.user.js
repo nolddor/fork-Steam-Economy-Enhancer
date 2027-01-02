@@ -4,7 +4,7 @@
 // @namespace    https://github.com/Nuklon
 // @author       Nuklon
 // @license      MIT
-// @version      7.5.7
+// @version      7.5.8
 // @description  Enhances the Steam Inventory and Steam Market.
 // @match        https://steamcommunity.com/id/*/inventory*
 // @match        https://steamcommunity.com/profiles/*/inventory*
@@ -875,11 +875,30 @@
                 checkbox.checked = state.selected.has(row.id);
                 checkbox.disabled = state.busy;
                 checkbox.setAttribute('aria-label', `Select ${row.name}`);
-                checkbox.addEventListener('change', () => {
+                checkbox.addEventListener('click', event => {
+                    // Shift+click selects the whole range from the last clicked row, like the inventory.
+                    if (event.shiftKey && state.lastClickedRow) {
+                        const visible = sortedRows(state);
+                        const from = visible.indexOf(state.lastClickedRow);
+                        const to = visible.indexOf(row);
+
+                        if (from > -1 && to > -1) {
+                            const [start, end] = from <= to ? [from, to] : [to, from];
+                            visible.slice(start, end + 1).forEach(item => state.selected.add(item.id));
+                            state.lastClickedRow = null;
+                            renderOrders(state);
+                            return;
+                        }
+                    }
+
                     if (checkbox.checked) {
                         state.selected.add(row.id);
                     } else {
                         state.selected.delete(row.id);
+                    }
+
+                    if (checkbox.checked) {
+                        state.lastClickedRow = row;
                     }
 
                     updateSelection(state);
@@ -2805,7 +2824,7 @@
                 grid.before(host);
             }
 
-            const state = { host, path, kind, controller: new AbortController(), rows: [], selected: new Set(), loading: false, busy: false };
+            const state = { host, path, kind, controller: new AbortController(), rows: [], selected: new Set(), lastClickedRow: null, loading: false, busy: false };
             view = state;
             const heading = marketHeading(host, kind === 'history' ? 'Market history' : kind === 'buyorders' ? 'Buy orders' : 'Sell listings', path);
             state.status = element('div', '', 'see-status');
