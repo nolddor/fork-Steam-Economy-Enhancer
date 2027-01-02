@@ -4,17 +4,17 @@
 // @namespace    https://github.com/Nuklon
 // @author       Nuklon
 // @license      MIT
-// @version      7.5.6
+// @version      7.5.7
 // @description  Enhances the Steam Inventory and Steam Market.
 // @match        https://steamcommunity.com/id/*/inventory*
 // @match        https://steamcommunity.com/profiles/*/inventory*
 // @match        https://steamcommunity.com/market*
 // @match        https://steamcommunity.com/tradeoffer*
-// @require      https://cdnjs.cloudflare.com/ajax/libs/jquery/3.7.1/jquery.min.js
-// @require      https://cdnjs.cloudflare.com/ajax/libs/jqueryui/1.14.1/jquery-ui.min.js
+// @require      https://cdnjs.cloudflare.com/ajax/libs/jquery/4.1.0/jquery.min.js
+// @require      https://cdnjs.cloudflare.com/ajax/libs/jqueryui/1.14.2/jquery-ui.min.js
 // @require      https://cdnjs.cloudflare.com/ajax/libs/async/3.2.6/async.js
 // @require      https://cdnjs.cloudflare.com/ajax/libs/localforage/1.10.0/localforage.min.js
-// @require      https://cdn.jsdelivr.net/gh/kapetan/jquery-observe@ca67b735bb3ae8d678d1843384ebbe7c02466c61/jquery-observe.js
+// @require      https://cdn.jsdelivr.net/gh/kapetan/jquery-observe@d3dcfaf54d9389189c2fad0c58781194d14e414a/jquery-observe.js
 // @grant        unsafeWindow
 // @homepageURL  https://github.com/Nuklon/Steam-Economy-Enhancer
 // @homepage     https://github.com/Nuklon/Steam-Economy-Enhancer
