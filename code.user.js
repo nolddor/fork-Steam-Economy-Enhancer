@@ -5620,7 +5620,7 @@
             );
         }
 
-          const appendSelectPageButton = () => {
+        const appendSelectPageButton = () => {
             $('#inventory_displaycontrols').append(`<div class="trade_offer_buttons">
               <a class="item_market_action_button item_market_action_button_green select_all">
                   <span class="item_market_action_button_contents" style="text-transform:none">Select All</span>
