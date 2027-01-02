@@ -4,7 +4,7 @@
 // @namespace    https://github.com/Nuklon
 // @author       Nuklon
 // @license      MIT
-// @version      7.5.1
+// @version      7.5.2
 // @description  Enhances the Steam Inventory and Steam Market.
 // @match        https://steamcommunity.com/id/*/inventory*
 // @match        https://steamcommunity.com/profiles/*/inventory*
@@ -1290,11 +1290,9 @@
                     delete row.priceCheckSkipped;
                     dirty.add(row);
 
-                    // row.price is the buyer-paid total including fees; the setting
-                    // refers to the listing price the seller chose.
-                    const listingPrice = Number.isFinite(row.seller) ? row.seller : row.sellerText ? numberFromPrice(row.sellerText) : row.price;
-
-                    if (listingPrice <= minCheckPrice) {
+                    // row.price is the buyer-paid asking price including fees, matching
+                    // the legacy "don't list below" check which also uses the buyer price.
+                    if (row.price <= minCheckPrice) {
                         row.priceCheckSkipped = true;
                         continue;
                     }
@@ -3563,22 +3561,10 @@
 
             dataType: options.responseType,
 
-            /**
-             *
-             * @param {*} data - parsed response data, if the request was successful.
-             * @param {string} statusText - one of `success`, `notmodified`, `nocontent`.
-             * @param {XMLHttpRequest} xhr - XMLHttpRequest object with additional jQuery properties.
-             */
             success: function (data, statusText, xhr) {
                 setTimeout(() => callback(null, data), 0);
             },
 
-            /**
-             *
-             * @param {XMLHttpRequest} xhr - XMLHttpRequest object with additional jQuery properties.
-             * @param {string} statusText - one of `error`, `abort`, `timeout` or `parsererror`.
-             * @param {string} httpErrorText - textual portion of the HTTP status, in context of HTTP/2 it may be empty string.
-             */
             error: (xhr, statusText, httpErrorText) => {
                 const error = new Error(`Request failed with status ${xhr.status || 0} (${statusText === 'error' ? 'http error' : statusText})`);
 
@@ -3591,10 +3577,6 @@
                 setTimeout(() => callback(error, null), 0);
             },
 
-            /**
-             * @param {XMLHttpRequest} xhr - XMLHttpRequest object with additional jQuery properties.
-             * @param {string} statusText - one of `success`, `notmodified`, `nocontent`, `error`, `timeout`, `abort`, or `parsererror`.
-             */
             complete: (xhr, statusText) => {
                 let delay = 300; // Short delay to avoid hammering the server.
 
@@ -3631,6 +3613,35 @@
         });
     };
 
+    // Shared async.queue plumbing for the item and inventory price queues.
+    function makePriceQueue(worker, getIgnoreErrors, countFailures) {
+        const queue = async.queue((item, next) => {
+            worker(item, getIgnoreErrors(item), (success, cached) => {
+                if (success) {
+                    setTimeout(() => next(), cached ? 0 : getRandomInt(1000, 1500));
+                    return;
+                }
+
+                // Retry once with ignoreErrors so one bad item cannot block the queue.
+                if (!item.ignoreErrors) {
+                    item.ignoreErrors = true;
+                    queue.push(item);
+                }
+
+                if (countFailures) {
+                    numberOfFailedRequests++;
+                }
+
+                const delay = numberOfFailedRequests > 1 ? getRandomInt(30000, 45000) : getRandomInt(1000, 1500);
+                numberOfFailedRequests = numberOfFailedRequests > 3 ? 0 : numberOfFailedRequests;
+
+                setTimeout(() => next(), cached ? 0 : delay);
+            });
+        }, 1);
+
+        return queue;
+    }
+
     function getInventoryUrl() {
         if (unsafeWindow.g_strInventoryLoadURL) {
             return unsafeWindow.g_strInventoryLoadURL;
@@ -3653,10 +3664,6 @@
 
 
     //#region Storage
-
-    const storagePersistent = localforage.createInstance({
-        name: 'see_persistent'
-    });
 
     function getLocalStorageItem(name) {
         try {
@@ -4001,13 +4008,6 @@
         } catch {
             return callback(ERROR_FAILED);
         }
-        //http://steamcommunity.com/auction/ajaxgetgoovalueforitemtype/?appid=582980&item_type=18&border_color=0
-        // OR
-        //http://steamcommunity.com/my/ajaxgetgoovalue/?sessionid=xyz&appid=535690&assetid=4830605461&contextid=6
-        //sessionid=xyz
-        //appid = 535690
-        //assetid = 4830605461
-        //contextid = 6
     };
 
 
@@ -4043,13 +4043,6 @@
         } catch {
             return callback(ERROR_FAILED);
         }
-
-        //sessionid = xyz
-        //appid = 535690
-        //assetid = 4830605461
-        //contextid = 6
-        //goo_value_expected = 10
-        //http://steamcommunity.com/my/ajaxgrindintogoo/
     };
 
 
@@ -4083,11 +4076,6 @@
         } catch {
             return callback(ERROR_FAILED);
         }
-
-        //sessionid = xyz
-        //appid = 535690
-        //communityitemid = 4830605461
-        //http://steamcommunity.com/my/ajaxunpackbooster/
     };
 
     // Get the current price history for an item.
@@ -4325,32 +4313,17 @@
         return null;
     }
 
+    function getItemTags(item) {
+        return item?.tags ?? item?.description?.tags ?? null;
+    }
+
+    function hasTag(item, category, internalName) {
+        return (getItemTags(item) || []).some((tag) => tag.category == category && tag.internal_name == internalName);
+    }
+
     function getIsCrate(item) {
-        if (item == null) {
-            return false;
-        }
-
         // This is available on the inventory page.
-        const tags = item.tags != null
-            ? item.tags
-            : item.description != null && item.description.tags != null
-                ? item.description.tags
-                : null;
-
-        if (tags != null) {
-            let isTaggedAsCrate = false;
-            tags.forEach((arrayItem) => {
-                if (arrayItem.category == 'Type') {
-                    if (arrayItem.internal_name == 'Supply Crate') {
-                        isTaggedAsCrate = true;
-                    }
-                }
-            });
-
-            if (isTaggedAsCrate) {
-                return true;
-            }
-        }
+        return item != null && hasTag(item, 'Type', 'Supply Crate');
     }
 
     function getIsTradingCard(item) {
@@ -4359,48 +4332,19 @@
         }
 
         // This is available on the inventory page.
-        const tags = item.tags != null
-            ? item.tags
-            : item.description != null && item.description.tags != null
-                ? item.description.tags
-                : null;
-
-        if (tags != null) {
-            let isTaggedAsTradingCard = false;
-            tags.forEach((arrayItem) => {
-                if (arrayItem.category == 'item_class') {
-                    if (arrayItem.internal_name == 'item_class_2') { // trading card.
-                        isTaggedAsTradingCard = true;
-                    }
-                }
-            });
-
-            if (isTaggedAsTradingCard) {
-                return true;
-            }
-        }
-
-        // This is available on the market page.
-        if (item.owner_actions != null) {
-            for (let i = 0; i < item.owner_actions.length; i++) {
-                if (item.owner_actions[i].link == null) {
-                    continue;
-                }
-
-                // Cards include a link to the gamecard page.
-                // For example: "http://steamcommunity.com/my/gamecards/503820/".
-                if (item.owner_actions[i].link.toString().toLowerCase().includes('gamecards')) {
-                    return true;
-                }
-            }
-        }
-
-        // A fallback for the market page (only works with language on English).
-        if (item.type != null && item.type.toLowerCase().includes('trading card')) {
+        if (hasTag(item, 'item_class', 'item_class_2')) { // trading card.
             return true;
         }
 
-        return false;
+        // This is available on the market page.
+        // Cards include a link to the gamecard page.
+        // For example: "http://steamcommunity.com/my/gamecards/503820/".
+        if ((item.owner_actions || []).some((action) => action.link != null && action.link.toString().toLowerCase().includes('gamecards'))) {
+            return true;
+        }
+
+        // A fallback for the market page (only works with language on English).
+        return item.type != null && item.type.toLowerCase().includes('trading card');
     }
 
     function getIsFoilTradingCard(item) {
@@ -4409,48 +4353,19 @@
         }
 
         // This is available on the inventory page.
-        const tags = item.tags != null
-            ? item.tags
-            : item.description != null && item.description.tags != null
-                ? item.description.tags
-                : null;
-
-        if (tags != null) {
-            let isTaggedAsFoilTradingCard = false;
-            tags.forEach((arrayItem) => {
-                if (arrayItem.category == 'cardborder' && arrayItem.internal_name == 'cardborder_1') { // foil border.
-                    isTaggedAsFoilTradingCard = true;
-                }
-            });
-
-            if (isTaggedAsFoilTradingCard) {
-                return true;
-            }
-        }
-
-        // This is available on the market page.
-        if (item.owner_actions != null) {
-            for (let i = 0; i < item.owner_actions.length; i++) {
-                if (item.owner_actions[i].link == null) {
-                    continue;
-                }
-
-                // Cards include a link to the gamecard page.
-                // The border parameter specifies the foil cards.
-                // For example: "http://steamcommunity.com/my/gamecards/503820/?border=1".
-                if (item.owner_actions[i].link.toString().toLowerCase().includes('gamecards') &&
-                    item.owner_actions[i].link.toString().toLowerCase().includes('border')) {
-                    return true;
-                }
-            }
-        }
-
-        // A fallback for the market page (only works with language on English).
-        if (item.type != null && item.type.toLowerCase().includes('foil trading card')) {
+        if (hasTag(item, 'cardborder', 'cardborder_1')) { // foil border.
             return true;
         }
 
-        return false;
+        // This is available on the market page.
+        // The border parameter specifies the foil cards.
+        // For example: "http://steamcommunity.com/my/gamecards/503820/?border=1".
+        if ((item.owner_actions || []).some((action) => action.link != null && action.link.toString().toLowerCase().includes('gamecards') && action.link.toString().toLowerCase().includes('border'))) {
+            return true;
+        }
+
+        // A fallback for the market page (only works with language on English).
+        return item.type != null && item.type.toLowerCase().includes('foil trading card');
     }
 
     function CalculateFeeAmount(amount, publisherFee, walletInfo) {
@@ -4713,145 +4628,77 @@
             onQueueDrain();
         });
 
-        function sellAllItems() {
+        function withInventoryItems(action) {
             renderSpinner('Loading inventory items');
 
             loadAllInventories().then(() => {
                 removeSpinner();
-
-                const items = getInventoryItems();
-                const filteredItems = [];
-
-                items.forEach((item) => {
-                    if (!item.marketable) {
-                        return;
-                    }
-
-                    filteredItems.push(item);
-                });
-
-                sellItems(filteredItems);
+                action(getInventoryItems());
             });
+        }
+
+        function duplicateItems(items) {
+            return items.filter((item, index) => items.some((other, otherIndex) => otherIndex < index && other.classid === item.classid));
+        }
+
+        function hasOwnerAction(item, action) {
+            return (item.owner_actions || []).some((ownerAction) => ownerAction.link != null && ownerAction.link.includes(action));
+        }
+
+        function queueItems(items, canHandle, queue, emptyMessage) {
+            let numberOfQueuedItems = 0;
+
+            for (const item of items) {
+                // Ignored queued items.
+                if (item.queued != null || !canHandle(item)) {
+                    continue;
+                }
+
+                item.queued = true;
+                queue.push(item);
+                numberOfQueuedItems++;
+            }
+
+            if (numberOfQueuedItems > 0) {
+                totalNumberOfQueuedItems += numberOfQueuedItems;
+                renderSpinner(`Processing ${numberOfQueuedItems} items`);
+            } else if (emptyMessage != null) {
+                logDOM(emptyMessage);
+            }
+        }
+
+        function sellAllItemsWhere(isItem) {
+            withInventoryItems((items) => sellItems(items.filter(isItem)));
+        }
+
+        function sellAllItems() {
+            sellAllItemsWhere((item) => item.marketable);
         }
 
         function sellAllDuplicateItems() {
-            renderSpinner('Loading inventory items');
-
-            loadAllInventories().then(() => {
-                removeSpinner();
-
-                const items = getInventoryItems();
-                const marketableItems = [];
-                let filteredItems = [];
-
-                items.forEach((item) => {
-                    if (!item.marketable) {
-                        return;
-                    }
-
-                    marketableItems.push(item);
-                });
-
-                filteredItems = marketableItems.filter((e, i) => marketableItems.map((m) => m.classid).indexOf(e.classid) !== i);
-
-                sellItems(filteredItems);
-            });
+            withInventoryItems((items) => sellItems(duplicateItems(items.filter((item) => item.marketable))));
         }
 
         function gemAllDuplicateItems() {
-            renderSpinner('Loading inventory items');
-
-            loadAllInventories().then(() => {
-                removeSpinner();
-
-                const items = getInventoryItems();
-                let filteredItems = [];
-                let numberOfQueuedItems = 0;
-
-                filteredItems = items.filter((e, i) => items.map((m) => m.classid).indexOf(e.classid) !== i);
-
-                filteredItems.forEach((item) => {
-                    if (item.queued != null) {
-                        return;
-                    }
-
-                    if (item.owner_actions == null) {
-                        return;
-                    }
-
-                    let canTurnIntoGems = false;
-
-                    for (const owner_action in item.owner_actions) {
-                        if (item.owner_actions[owner_action].link != null && item.owner_actions[owner_action].link.includes('GetGooValue')) {
-                            canTurnIntoGems = true;
-                        }
-                    }
-
-                    if (!canTurnIntoGems) {
-                        return;
-                    }
-
-                    item.queued = true;
-                    scrapQueue.push(item);
-                    numberOfQueuedItems++;
-                });
-
-                if (numberOfQueuedItems > 0) {
-                    totalNumberOfQueuedItems += numberOfQueuedItems;
-
-                    renderSpinner(`Processing ${numberOfQueuedItems} items`);
-                }
-            });
+            withInventoryItems((items) => queueItems(duplicateItems(items), (item) => hasOwnerAction(item, 'GetGooValue'), scrapQueue));
         }
 
         function sellAllCards() {
-            renderSpinner('Loading inventory items');
-
-            loadAllInventories().then(() => {
-                removeSpinner();
-
-                const items = getInventoryItems();
-                const filteredItems = [];
-
-                items.forEach((item) => {
-                    if (!getIsTradingCard(item) || !item.marketable) {
-                        return;
-                    }
-
-                    filteredItems.push(item);
-                });
-
-                sellItems(filteredItems);
-            });
+            sellAllItemsWhere((item) => getIsTradingCard(item) && item.marketable);
         }
 
         function sellAllCrates() {
-            renderSpinner('Loading inventory items');
+            sellAllItemsWhere((item) => getIsCrate(item) && item.marketable);
+        }
 
-            loadAllInventories().then(() => {
-                removeSpinner();
-
-                const items = getInventoryItems();
-                const filteredItems = [];
-                items.forEach((item) => {
-                    if (!getIsCrate(item) || !item.marketable) {
+        function makeWorkerQueue(worker) {
+            const queue = async.queue((item, next) => {
+                worker(item, (success) => {
+                    if (success) {
+                        setTimeout(next, 250);
                         return;
                     }
 
-                    filteredItems.push(item);
-                });
-
-                sellItems(filteredItems);
-            });
-        }
-
-        const scrapQueue = async.queue((item, next) => {
-            scrapQueueWorker(item, (success) => {
-                if (success) {
-                    setTimeout(() => {
-                        next();
-                    }, 250);
-                } else {
                     const delay = numberOfFailedRequests > 1
                         ? getRandomInt(30000, 45000)
                         : getRandomInt(1000, 1500);
@@ -4860,16 +4707,18 @@
                         numberOfFailedRequests = 0;
                     }
 
-                    setTimeout(() => {
-                        next();
-                    }, delay);
-                }
-            });
-        }, 1);
+                    setTimeout(next, delay);
+                });
+            }, 1);
 
-        scrapQueue.drain(() => {
-            onQueueDrain();
-        });
+            queue.drain(() => {
+                onQueueDrain();
+            });
+
+            return queue;
+        }
+
+        const scrapQueue = makeWorkerQueue(scrapQueueWorker);
 
         function scrapQueueWorker(item, callback) {
             const itemName = item.name || item.description.name;
@@ -4920,31 +4769,7 @@
             );
         }
 
-        const boosterQueue = async.queue((item, next) => {
-            boosterQueueWorker(item, (success) => {
-                if (success) {
-                    setTimeout(() => {
-                        next();
-                    }, 250);
-                } else {
-                    const delay = numberOfFailedRequests > 1
-                        ? getRandomInt(30000, 45000)
-                        : getRandomInt(1000, 1500);
-
-                    if (numberOfFailedRequests > 3) {
-                        numberOfFailedRequests = 0;
-                    }
-
-                    setTimeout(() => {
-                        next();
-                    }, delay);
-                }
-            });
-        }, 1);
-
-        boosterQueue.drain(() => {
-            onQueueDrain();
-        });
+        const boosterQueue = makeWorkerQueue(boosterQueueWorker);
 
         function boosterQueueWorker(item, callback) {
             const itemName = item.name || item.description.name;
@@ -4979,149 +4804,23 @@
         function turnSelectedItemsIntoGems() {
             const ids = getSelectedItems();
 
-            renderSpinner('Loading inventory items');
-
-            loadAllInventories().then(() => {
-                removeSpinner();
-
-                const items = getInventoryItems();
-
-                let numberOfQueuedItems = 0;
-                items.forEach((item) => {
-                    // Ignored queued items.
-                    if (item.queued != null) {
-                        return;
-                    }
-
-                    if (item.owner_actions == null) {
-                        return;
-                    }
-
-                    let canTurnIntoGems = false;
-
-                    for (const owner_action in item.owner_actions) {
-                        if (item.owner_actions[owner_action].link != null && item.owner_actions[owner_action].link.includes('GetGooValue')) {
-                            canTurnIntoGems = true;
-                        }
-                    }
-
-                    if (!canTurnIntoGems) {
-                        return;
-                    }
-
-                    const itemId = item.assetid || item.id;
-
-                    if (ids.indexOf(itemId) !== -1) {
-                        item.queued = true;
-                        scrapQueue.push(item);
-                        numberOfQueuedItems++;
-                    }
-                });
-
-                if (numberOfQueuedItems > 0) {
-                    totalNumberOfQueuedItems += numberOfQueuedItems;
-
-                    renderSpinner(`Processing ${numberOfQueuedItems} items`);
-                }
-            });
+            withInventoryItems((items) => queueItems(items.filter((item) => ids.indexOf(item.assetid || item.id) !== -1), (item) => hasOwnerAction(item, 'GetGooValue'), scrapQueue));
         }
 
         // Unpacks all booster packs.
         function unpackAllBoosterPacks() {
-            renderSpinner('Loading inventory items');
-
-            loadAllInventories().then(() => {
-                removeSpinner();
-
-                const items = getInventoryItems();
-
-                let numberOfQueuedItems = 0;
-
-                items.forEach((item) => {
-                    if (item.queued != null || item.owner_actions == null) {
-                        return;
-                    }
-
-                    let canOpenBooster = false;
-
-                    for (const owner_action in item.owner_actions) {
-                        if (item.owner_actions[owner_action].link != null && item.owner_actions[owner_action].link.includes('OpenBooster')) {
-                            canOpenBooster = true;
-                        }
-                    }
-
-                    if (!canOpenBooster) {
-                        return;
-                    }
-
-                    item.queued = true;
-                    boosterQueue.push(item);
-                    numberOfQueuedItems++;
-                });
-
-                if (numberOfQueuedItems === 0) {
-                    logDOM('No booster packs found in the inventory to unpack.');
-
-                    return;
-                }
-
-                totalNumberOfQueuedItems += numberOfQueuedItems;
-
-                renderSpinner(`Processing ${numberOfQueuedItems} items`);
-            });
+            withInventoryItems((items) => queueItems(items, (item) => hasOwnerAction(item, 'OpenBooster'), boosterQueue, 'No booster packs found in the inventory to unpack.'));
         }
 
         // Unpacks the selected booster packs.
         function unpackSelectedBoosterPacks() {
             const ids = getSelectedItems();
 
-            renderSpinner('Loading inventory items');
-
-            loadAllInventories().then(() => {
-                removeSpinner();
-
-                const items = getInventoryItems();
-
-                let numberOfQueuedItems = 0;
-                items.forEach((item) => {
-                    // Ignored queued items.
-                    if (item.queued != null || item.owner_actions == null) {
-                        return;
-                    }
-
-                    let canOpenBooster = false;
-
-                    for (const owner_action in item.owner_actions) {
-                        if (item.owner_actions[owner_action].link != null && item.owner_actions[owner_action].link.includes('OpenBooster')) {
-                            canOpenBooster = true;
-                        }
-                    }
-
-                    if (!canOpenBooster) {
-                        return;
-                    }
-
-                    const itemId = item.assetid || item.id;
-
-                    if (ids.indexOf(itemId) !== -1) {
-                        item.queued = true;
-                        boosterQueue.push(item);
-                        numberOfQueuedItems++;
-                    }
-                });
-
-                if (numberOfQueuedItems > 0) {
-                    totalNumberOfQueuedItems += numberOfQueuedItems;
-
-                    renderSpinner(`Processing ${numberOfQueuedItems} items`);
-                }
-            });
+            withInventoryItems((items) => queueItems(items.filter((item) => ids.indexOf(item.assetid || item.id) !== -1), (item) => hasOwnerAction(item, 'OpenBooster'), boosterQueue));
         }
 
         function sellSelectedItems() {
-            getInventorySelectedMarketableItems((items) => {
-                sellItems(items);
-            });
+            getInventorySelectedItems((item) => item.marketable, sellItems);
         }
 
         function canSellSelectedItemsManually(items) {
@@ -5144,7 +4843,7 @@
         }
 
         function sellSelectedItemsManually() {
-            getInventorySelectedMarketableItems((items) => {
+            getInventorySelectedItems((item) => item.marketable, (items) => {
                 if (!items.length) {
                     return;
                 }
@@ -5213,27 +4912,7 @@
             }
         }
 
-        const itemQueue = async.queue((item, next) => {
-            itemQueueWorker(
-                item,
-                item.ignoreErrors,
-                (success, cached) => {
-                    if (success) {
-                        setTimeout(() => next(), cached ? 0 : getRandomInt(1000, 1500));
-                    } else {
-                        if (!item.ignoreErrors) {
-                            item.ignoreErrors = true;
-                            itemQueue.push(item);
-                        }
-
-                        const delay = numberOfFailedRequests > 1 ? getRandomInt(30000, 45000) : getRandomInt(1000, 1500);
-                        numberOfFailedRequests = numberOfFailedRequests > 3 ? 0 : numberOfFailedRequests;
-
-                        setTimeout(() => next(), cached ? 0 : delay);
-                    }
-                }
-            );
-        }, 1);
+        const itemQueue = makePriceQueue(itemQueueWorker, (item) => item.ignoreErrors, false);
 
         function itemQueueWorker(item, ignoreErrors, callback) {
             const priceInfo = getPriceInformationFromItem(item);
@@ -5396,91 +5075,26 @@
             return ids;
         }
 
-        // Gets the selected and marketable items in the inventory.
-        function getInventorySelectedMarketableItems(callback) {
+        // Gets the selected items in the inventory which the predicate accepts.
+        function getInventorySelectedItems(canHandle, callback) {
             const ids = getSelectedItems();
 
             loadAllInventories().then(() => {
-                const items = getInventoryItems();
-                const filteredItems = [];
-
-                items.forEach((item) => {
-                    if (!item.marketable) {
-                        return;
-                    }
-
-                    const itemId = item.assetid || item.id;
-
-                    if (ids.indexOf(itemId) !== -1) {
-                        filteredItems.push(item);
-                    }
-                });
-
-                callback(filteredItems);
+                callback(getInventoryItems().filter((item) => ids.indexOf(item.assetid || item.id) !== -1 && canHandle(item)));
             });
         }
 
-        // Gets the selected and gemmable items in the inventory.
-        function getInventorySelectedGemsItems(callback) {
-            const ids = getSelectedItems();
+        function updateSelectedButton(selector, label, canHandle) {
+            getInventorySelectedItems(canHandle, (items) => {
+                const button = $(selector);
 
-            loadAllInventories().then(() => {
-                const items = getInventoryItems();
-                const filteredItems = [];
+                if (!items.length) {
+                    button.hide();
+                    return;
+                }
 
-                items.forEach((item) => {
-                    let canTurnIntoGems = false;
-
-                    for (const owner_action in item.owner_actions) {
-                        if (item.owner_actions[owner_action].link != null && item.owner_actions[owner_action].link.includes('GetGooValue')) {
-                            canTurnIntoGems = true;
-                        }
-                    }
-
-                    if (!canTurnIntoGems) {
-                        return;
-                    }
-
-                    const itemId = item.assetid || item.id;
-
-                    if (ids.indexOf(itemId) !== -1) {
-                        filteredItems.push(item);
-                    }
-                });
-
-                callback(filteredItems);
-            });
-        }
-
-        // Gets the selected and booster pack items in the inventory.
-        function getInventorySelectedBoosterPackItems(callback) {
-            const ids = getSelectedItems();
-
-            loadAllInventories().then(() => {
-                const items = getInventoryItems();
-                const filteredItems = [];
-
-                items.forEach((item) => {
-                    let canOpenBooster = false;
-
-                    for (const owner_action in item.owner_actions) {
-                        if (item.owner_actions[owner_action].link != null && item.owner_actions[owner_action].link.includes('OpenBooster')) {
-                            canOpenBooster = true;
-                        }
-                    }
-
-                    if (!canOpenBooster) {
-                        return;
-                    }
-
-                    const itemId = item.assetid || item.id;
-
-                    if (ids.indexOf(itemId) !== -1) {
-                        filteredItems.push(item);
-                    }
-                });
-
-                callback(filteredItems);
+                button.show();
+                button.children('span').text(`${label} (${items.length})`);
             });
         }
 
@@ -5490,46 +5104,17 @@
             const manual = $('.sell_manual').show();
             manual.prop('disabled', !getSelectedItems().length);
             manual.attr('title', getSelectedItems().length ? '' : 'Select at least one item to sell in bulk');
-            getInventorySelectedMarketableItems((items) => {
-                const selectedItems = items.length;
-
-                if (items.length == 0) {
-                    $('.sell_selected').hide();
-                } else {
-                    $('.sell_selected').show();
-                    $('.sell_selected > span').text(`Sell Selected Items (${selectedItems})`);
-                }
-            });
+            updateSelectedButton('.sell_selected', 'Sell Selected Items', (item) => item.marketable);
         }
 
         // Updates the (selected) turn into ... gems button.
         function updateTurnIntoGemsButton() {
-            getInventorySelectedGemsItems((items) => {
-                const selectedItems = items.length;
-
-                if (items.length == 0) {
-                    $('.turn_into_gems').hide();
-                } else {
-                    $('.turn_into_gems').show();
-                    $('.turn_into_gems > span').
-                        text(`Turn Selected Items Into Gems (${selectedItems})`);
-                }
-            });
+            updateSelectedButton('.turn_into_gems', 'Turn Selected Items Into Gems', (item) => hasOwnerAction(item, 'GetGooValue'));
         }
 
         // Updates the (selected) open ... booster packs button.
         function updateOpenBoosterPacksButton() {
-            getInventorySelectedBoosterPackItems((items) => {
-                const selectedItems = items.length;
-
-                if (items.length == 0) {
-                    $('.unpack_selected_booster_packs').hide();
-                } else {
-                    $('.unpack_selected_booster_packs').show();
-                    $('.unpack_selected_booster_packs > span').
-                        text(`Unpack Selected Booster Packs (${selectedItems})`);
-                }
-            });
+            updateSelectedButton('.unpack_selected_booster_packs', 'Unpack Selected Booster Packs', (item) => hasOwnerAction(item, 'OpenBooster'));
         }
 
         function updateButtons() {
@@ -5913,32 +5498,7 @@
             });
         }
 
-        const inventoryPriceQueue = async.queue(
-            (item, next) => {
-                inventoryPriceQueueWorker(
-                    item,
-                    false,
-                    (success, cached) => {
-                        if (success) {
-                            setTimeout(() => next(), cached ? 0 : getRandomInt(1000, 1500));
-                        } else {
-                            if (!item.ignoreErrors) {
-                                item.ignoreErrors = true;
-                                inventoryPriceQueue.push(item);
-                            }
-
-                            numberOfFailedRequests++;
-
-                            const delay = numberOfFailedRequests > 1 ? getRandomInt(30000, 45000) : getRandomInt(1000, 1500);
-                            numberOfFailedRequests = numberOfFailedRequests > 3 ? 0 : numberOfFailedRequests;
-
-                            setTimeout(() => next(), cached ? 0 : delay);
-                        }
-                    }
-                );
-            },
-            1
-        );
+        const inventoryPriceQueue = makePriceQueue(inventoryPriceQueueWorker, () => false, true);
 
         function inventoryPriceQueueWorker(item, ignoreErrors, callback) {
             let failed = 0;
@@ -6329,76 +5889,92 @@
     }
 
     function createSettingsForm() {
-        const template = document.createElement('template');
-        template.innerHTML = `<div id="see_settings_modal">
-            <div>
-                Calculate prices as the:&nbsp;
-                <select id="${SETTING_PRICE_ALGORITHM}">
-                    <option value="1"${getSettingWithDefault(SETTING_PRICE_ALGORITHM) == 1 ? 'selected="selected"' : ''}>Maximum of the average history and lowest sell listing</option>
-                    <option value="2" ${getSettingWithDefault(SETTING_PRICE_ALGORITHM) == 2 ? 'selected="selected"' : ''}>Lowest sell listing</option>
-                    <option value="3" ${getSettingWithDefault(SETTING_PRICE_ALGORITHM) == 3 ? 'selected="selected"' : ''}>Highest current buy order or lowest sell listing</option>
-                    <option value="4" ${getSettingWithDefault(SETTING_PRICE_ALGORITHM) == 4 ? 'selected="selected"' : ''}>Average history only</option>
-                </select>
-            </div>
-            <div style="margin-top:6px;">
-                Hours to use for the average history calculated price:&nbsp;
-                <input type="number" min="0" step="2" id="${SETTING_PRICE_HISTORY_HOURS}">
-            </div>
-            <div style="margin-top:6px;">
-                The value to add to the calculated price (minimum and maximum are respected):&nbsp;
-                <input type="number" step="0.01" id="${SETTING_PRICE_OFFSET}">
-            </div>
-            <div style="margin-top:6px">
-                Use the second lowest sell listing when the lowest sell listing has a low quantity:&nbsp;
-                <input type="checkbox" id="${SETTING_PRICE_IGNORE_LOWEST_Q}" ${getSettingWithDefault(SETTING_PRICE_IGNORE_LOWEST_Q) == 1 ? 'checked' : ''}>
-            </div>
-            <div style="margin-top:6px;">
-                Don't check market listings with prices of and below:&nbsp;
-                <input type="number" step="0.01" id="${SETTING_PRICE_MIN_CHECK_PRICE}">
-            </div>
-            <div style="margin-top:6px;">
-                Don't list market listings with prices of and below:&nbsp;
-                <input type="number" step="0.01" id="${SETTING_PRICE_MIN_LIST_PRICE}">
-            </div>
-            <div style="margin-top:24px">
-                Show sell-listing price colors:&nbsp;
-                <input type="checkbox" id="${SETTING_MARKET_PRICE_COLORS}" ${getSettingWithDefault(SETTING_MARKET_PRICE_COLORS) == 1 ? 'checked' : ''}>
-            </div>
-            <div style="margin-top:6px">
-                Show price labels in inventory:&nbsp;
-                <input type="checkbox" id="${SETTING_INVENTORY_PRICE_LABELS}" ${getSettingWithDefault(SETTING_INVENTORY_PRICE_LABELS) == 1 ? 'checked' : ''}>
-            </div>
-            <div style="margin-top:6px">
-                Show price labels in trade offers:&nbsp;
-                <input type="checkbox" id="${SETTING_TRADEOFFER_PRICE_LABELS}" ${getSettingWithDefault(SETTING_TRADEOFFER_PRICE_LABELS) == 1 ? 'checked' : ''}>
-            </div>
-            <div style="margin-top:6px">
-                Show quick sell info and buttons:&nbsp;
-                <input type="checkbox" id="${SETTING_QUICK_SELL_BUTTONS}" ${getSettingWithDefault(SETTING_QUICK_SELL_BUTTONS) == 1 ? 'checked' : ''}>
-            </div>
-            <div style="margin-top:24px;">
-                Minimum:&nbsp;
-                <input type="number" step="0.01" id="${SETTING_MIN_NORMAL_PRICE}">
-                &nbsp;and maximum:&nbsp;
-                <input type="number" step="0.01" id="${SETTING_MAX_NORMAL_PRICE}">
-                &nbsp;price for normal cards
-            </div>
-            <div style="margin-top:6px;">
-                Minimum:&nbsp;
-                <input type="number" step="0.01" id="${SETTING_MIN_FOIL_PRICE}">
-                &nbsp;and maximum:&nbsp;
-                <input type="number" step="0.01" id="${SETTING_MAX_FOIL_PRICE}">
-                &nbsp;price for foil cards
-            </div>
-            <div style="margin-top:6px;">
-                Minimum:&nbsp;
-                <input type="number" step="0.01" id="${SETTING_MIN_MISC_PRICE}">
-                &nbsp;and maximum:&nbsp;
-                <input type="number" step="0.01" id="${SETTING_MAX_MISC_PRICE}">
-                &nbsp;price for other items
-            </div>
-        </div>`;
-        const form = template.content.firstElementChild;
+        const form = document.createElement('div');
+        form.id = 'see_settings_modal';
+
+        const rows = [
+            { label: 'Calculate prices as the:', field: 'select', id: SETTING_PRICE_ALGORITHM },
+            { label: 'Hours to use for the average history calculated price:', type: 'number', id: SETTING_PRICE_HISTORY_HOURS, step: '2' },
+            { label: 'The value to add to the calculated price (minimum and maximum are respected):', type: 'number', id: SETTING_PRICE_OFFSET, step: '0.01' },
+            { label: 'Use the second lowest sell listing when the lowest sell listing has a low quantity:', type: 'checkbox', id: SETTING_PRICE_IGNORE_LOWEST_Q },
+            { label: 'Don\'t check market listings with prices of and below:', type: 'number', id: SETTING_PRICE_MIN_CHECK_PRICE, step: '0.01' },
+            { label: 'Don\'t list market listings with prices of and below:', type: 'number', id: SETTING_PRICE_MIN_LIST_PRICE, step: '0.01' },
+            { label: 'Show sell-listing price colors:', type: 'checkbox', id: SETTING_MARKET_PRICE_COLORS, gap: true },
+            { label: 'Show price labels in inventory:', type: 'checkbox', id: SETTING_INVENTORY_PRICE_LABELS },
+            { label: 'Show price labels in trade offers:', type: 'checkbox', id: SETTING_TRADEOFFER_PRICE_LABELS },
+            { label: 'Show quick sell info and buttons:', type: 'checkbox', id: SETTING_QUICK_SELL_BUTTONS }
+        ];
+
+        const algorithmOptions = [
+            [1, 'Maximum of the average history and lowest sell listing'],
+            [2, 'Lowest sell listing'],
+            [3, 'Highest current buy order or lowest sell listing'],
+            [4, 'Average history only']
+        ];
+
+        const algorithm = getSettingWithDefault(SETTING_PRICE_ALGORITHM);
+
+        rows.forEach((row, index) => {
+            const div = document.createElement('div');
+
+            if (index > 0) {
+                div.style.marginTop = row.gap ? '24px' : '6px';
+            }
+
+            div.append(document.createTextNode(`${row.label}\u00a0`));
+
+            const field = document.createElement(row.field || 'input');
+            field.id = row.id;
+
+            if (row.field === 'select') {
+                for (const [value, text] of algorithmOptions) {
+                    const option = document.createElement('option');
+                    option.value = String(value);
+                    option.textContent = text;
+                    option.selected = value == algorithm;
+                    field.append(option);
+                }
+            } else {
+                field.type = row.type;
+
+                if (row.step != null) {
+                    field.step = row.step;
+                }
+
+                if (row.type === 'checkbox') {
+                    field.checked = getSettingWithDefault(row.id) == 1;
+                }
+            }
+
+            div.append(field);
+            form.append(div);
+        });
+
+        const limitRows = [
+            ['NORMAL', 'price for normal cards', '24px'],
+            ['FOIL', 'price for foil cards', '6px'],
+            ['MISC', 'price for other items', '6px']
+        ];
+
+        for (const [category, label, margin] of limitRows) {
+            const div = document.createElement('div');
+            div.style.marginTop = margin;
+            div.append(document.createTextNode('Minimum:\u00a0'));
+
+            const min = document.createElement('input');
+            min.type = 'number';
+            min.step = '0.01';
+            min.id = `SETTING_MIN_${category}_PRICE`;
+            div.append(min, document.createTextNode('\u00a0and maximum:\u00a0'));
+
+            const max = document.createElement('input');
+            max.type = 'number';
+            max.step = '0.01';
+            max.id = `SETTING_MAX_${category}_PRICE`;
+            div.append(max, document.createTextNode(`\u00a0${label}`));
+
+            form.append(div);
+        }
 
         const visibility = document.createElement('fieldset');
         visibility.className = 'see-button-settings';
@@ -6547,20 +6123,12 @@
     }
 
     function getSpinnerContext() {
-        let container = null;
-        let spinnerid = null;
-
-        switch (currentPage) {
-            case PAGE_INVENTORY:
-                container = $('#inventory_sell_buttons');
-                spinnerid = 'inventory_items_spinner';
-                break;
-            default:
-                break;
+        if (currentPage != PAGE_INVENTORY) {
+            return { container: null, spinnerid: null };
         }
 
-        container = container && container.length > 0 ? container : null;
-        return { container, spinnerid };
+        const container = $('#inventory_sell_buttons');
+        return { container: container.length > 0 ? container : null, spinnerid: 'inventory_items_spinner' };
     }
 
     $.fn.delayedEach = function (timeout, callback, continuous) {
