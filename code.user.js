@@ -4,7 +4,7 @@
 // @namespace    https://github.com/Nuklon
 // @author       Nuklon
 // @license      MIT
-// @version      7.5.2
+// @version      7.5.3
 // @description  Enhances the Steam Inventory and Steam Market.
 // @match        https://steamcommunity.com/id/*/inventory*
 // @match        https://steamcommunity.com/profiles/*/inventory*
@@ -133,7 +133,6 @@
     }
 
     //#region Market reference pricing
-    // Based on upstream's unoffset market price calculation (Nuklon/SEE v7.3.2).
     // Apply user limits after the buy-price floor, so it cannot bypass the maximum.
     // Prices in history are cents; fee conversion and an optional adjustment are supplied by the caller.
     function calculateMarketReference(history, book, settings, beforeFees, now = Date.now(), adjustPrice = price => price) {
@@ -3709,170 +3708,36 @@
         return unsafeWindow.v_currencyformat(valueInCents, currencyCode, currencyCountry);
     }
 
-    function getPriceInformationFromItem(item) {
-        const isTradingCard = getIsTradingCard(item);
-        const isFoilTradingCard = getIsFoilTradingCard(item);
-        return getPriceInformation(isTradingCard, isFoilTradingCard);
+    // Maps an item to its configured minimum and maximum sell price, before fees.
+    function getPriceLimits(item) {
+        const category = getIsTradingCard(item) ? getIsFoilTradingCard(item) ? 'FOIL' : 'NORMAL' : 'MISC';
+        const minimum = Math.round(Number(getSettingWithDefault(`SETTING_MIN_${category}_PRICE`)) * 100);
+        const maximum = Math.round(Number(getSettingWithDefault(`SETTING_MAX_${category}_PRICE`)) * 100);
+
+        return { minimum: market.getPriceBeforeFees(minimum), maximum: market.getPriceBeforeFees(maximum) };
     }
 
-    function getPriceInformation(isTradingCard, isFoilTradingCard) {
-        let maxPrice = 0;
-        let minPrice = 0;
+    // Calculate the sell price (before fees) from the history and the order book,
+    // using the same shared calculateMarketReference logic as the modern market.
+    // applyOffset specifies whether the price offset should be applied.
+    function calculateSellPrice(history, orderbook, applyOffset, limits) {
+        const offset = applyOffset ? Math.round(Number(getSettingWithDefault(SETTING_PRICE_OFFSET)) * 100) : 0;
 
-        if (!isTradingCard) {
-            maxPrice = getSettingWithDefault(SETTING_MAX_MISC_PRICE);
-            minPrice = getSettingWithDefault(SETTING_MIN_MISC_PRICE);
-        } else {
-            maxPrice = isFoilTradingCard
-                ? getSettingWithDefault(SETTING_MAX_FOIL_PRICE)
-                : getSettingWithDefault(SETTING_MAX_NORMAL_PRICE);
-            minPrice = isFoilTradingCard
-                ? getSettingWithDefault(SETTING_MIN_FOIL_PRICE)
-                : getSettingWithDefault(SETTING_MIN_NORMAL_PRICE);
-        }
-
-        maxPrice = maxPrice * 100.0;
-        minPrice = minPrice * 100.0;
-
-        const maxPriceBeforeFees = market.getPriceBeforeFees(maxPrice);
-        const minPriceBeforeFees = market.getPriceBeforeFees(minPrice);
-
-        return {
-            maxPrice,
-            minPrice,
-            maxPriceBeforeFees,
-            minPriceBeforeFees
-        };
-    }
-
-    // Calculates the average history price, before the fee.
-    function calculateAverageHistoryPriceBeforeFees(history) {
-        let highest = 0;
-        let total = 0;
-
-        if (history != null) {
-            // Highest average price in the last xx hours.
-            const timeAgo = Date.now() - getSettingWithDefault(SETTING_PRICE_HISTORY_HOURS) * 60 * 60 * 1000;
-
-            history.forEach((historyItem) => {
-                const d = new Date(historyItem[0]);
-
-                if (d.getTime() > timeAgo) {
-                    highest += historyItem[1] * historyItem[2];
-                    total += historyItem[2];
-                }
-            });
-        }
-
-        if (total == 0) {
-            return 0;
-        }
-
-        highest = Math.floor(highest / total);
-        return market.getPriceBeforeFees(highest);
-    }
-
-    // Calculates the listing price, before the fee.
-    function calculateListingPriceBeforeFees(orderbook) {
-        if (typeof orderbook === 'undefined' ||
-            orderbook == null ||
-            orderbook.lowest_sell_order == null ||
-            orderbook.sell_order_graph == null) {
-            return 0;
-        }
-
-        let listingPrice = market.getPriceBeforeFees(orderbook.lowest_sell_order);
-
-        const shouldIgnoreLowestListingOnLowQuantity = getSettingWithDefault(SETTING_PRICE_IGNORE_LOWEST_Q) == 1;
-
-        if (shouldIgnoreLowestListingOnLowQuantity && orderbook.sell_order_graph.length >= 2) {
-            const listingPrice2ndLowest = market.getPriceBeforeFees(orderbook.sell_order_graph[1][0] * 100);
-
-            if (listingPrice2ndLowest > listingPrice) {
-                const numberOfListingsLowest = orderbook.sell_order_graph[0][1];
-                const numberOfListings2ndLowest = orderbook.sell_order_graph[1][1];
-
-                const percentageLower = 100 * (numberOfListingsLowest / numberOfListings2ndLowest);
-
-                // The percentage should change based on the quantity (for example, 1200 listings vs 5, or 1 vs 25).
-                if (numberOfListings2ndLowest >= 1000 && percentageLower <= 5) {
-                    listingPrice = listingPrice2ndLowest;
-                } else if (numberOfListings2ndLowest < 1000 && percentageLower <= 10) {
-                    listingPrice = listingPrice2ndLowest;
-                } else if (numberOfListings2ndLowest < 100 && percentageLower <= 15) {
-                    listingPrice = listingPrice2ndLowest;
-                } else if (numberOfListings2ndLowest < 50 && percentageLower <= 20) {
-                    listingPrice = listingPrice2ndLowest;
-                } else if (numberOfListings2ndLowest < 25 && percentageLower <= 25) {
-                    listingPrice = listingPrice2ndLowest;
-                } else if (numberOfListings2ndLowest < 10 && percentageLower <= 30) {
-                    listingPrice = listingPrice2ndLowest;
-                }
+        return calculateMarketReference(history, orderbook, {
+            hours: Number(getSettingWithDefault(SETTING_PRICE_HISTORY_HOURS)),
+            ignoreLowest: getSettingWithDefault(SETTING_PRICE_IGNORE_LOWEST_Q) == 1,
+            algorithm: Number(getSettingWithDefault(SETTING_PRICE_ALGORITHM)),
+            minimum: limits.minimum,
+            maximum: limits.maximum
+        }, (price) => market.getPriceBeforeFees(price), Date.now(), (seller) => {
+            if (!offset) {
+                return seller;
             }
-        }
 
-        return listingPrice;
-    }
-
-    function calculateBuyOrderPriceBeforeFees(orderbook) {
-        if (typeof orderbook === 'undefined') {
-            return 0;
-        }
-
-        return market.getPriceBeforeFees(orderbook.highest_buy_order);
-    }
-
-    // Calculate the sell price based on the history and listings.
-    // applyOffset specifies whether the price offset should be applied when the listings are used to determine the price.
-    function calculateSellPriceBeforeFees(history, orderbook, applyOffset, minPriceBeforeFees, maxPriceBeforeFees) {
-        const historyPrice = calculateAverageHistoryPriceBeforeFees(history);
-        const listingPrice = calculateListingPriceBeforeFees(orderbook);
-        const buyPrice = calculateBuyOrderPriceBeforeFees(orderbook);
-
-        const shouldUseAverage = getSettingWithDefault(SETTING_PRICE_ALGORITHM) == 1;
-        const shouldUseBuyOrder = getSettingWithDefault(SETTING_PRICE_ALGORITHM) == 3;
-        const shouldUseHistory = getSettingWithDefault(SETTING_PRICE_ALGORITHM) == 4;
-
-        // If the highest average price is lower than the first listing, return the offset + that listing.
-        // Otherwise, use the highest average price instead.
-        let calculatedPrice = 0;
-
-        if (shouldUseBuyOrder && buyPrice !== -2) {
-            calculatedPrice = buyPrice;
-        } else if ((historyPrice < listingPrice || !shouldUseAverage) && !shouldUseHistory) {
-            calculatedPrice = listingPrice;
-        } else {
-            calculatedPrice = historyPrice;
-        }
-
-        let changedToMax = false;
-
-        // List for the maximum price if there are no listings yet.
-        if (calculatedPrice == 0) {
-            calculatedPrice = maxPriceBeforeFees;
-            changedToMax = true;
-        }
-
-
-        // Apply the offset to the calculated price, but only if the price wasn't changed to the max (as otherwise it's impossible to list for this price).
-        if (!changedToMax && applyOffset) {
-            calculatedPrice = calculatedPrice + getSettingWithDefault(SETTING_PRICE_OFFSET) * 100;
-        }
-
-
-        // Keep our minimum and maximum in mind.
-        calculatedPrice = clamp(calculatedPrice, minPriceBeforeFees, maxPriceBeforeFees);
-
-        // In case there's a buy order higher than the calculated price.
-        if (!shouldUseHistory && typeof orderbook !== 'undefined' && orderbook != null && orderbook.highest_buy_order != null) {
-            const buyOrderPrice = market.getPriceBeforeFees(orderbook.highest_buy_order);
-
-            if (buyOrderPrice > calculatedPrice) {
-                calculatedPrice = buyOrderPrice;
-            }
-        }
-
-        return calculatedPrice;
+            // The offset is in buyer-paid currency units, not seller proceeds.
+            const ask = Math.min(market.getPriceIncludingFees(seller) + offset, market.getPriceIncludingFees(limits.maximum));
+            return ask > 0 ? market.getPriceBeforeFees(ask) : 0;
+        });
     }
     //#endregion
 
@@ -4160,7 +4025,12 @@
             sell_order_graph: buildGraph(orderBook.rgCompactSellOrders),
             cBuyOrders: orderBook.cBuyOrders,
             cSellOrders: orderBook.cSellOrders,
-            eCurrency: orderBook.eCurrency
+            eCurrency: orderBook.eCurrency,
+            // Raw Steam fields, consumed by the shared calculateMarketReference pricing.
+            amtMinSellOrder: orderBook.amtMinSellOrder,
+            amtMaxBuyOrder: orderBook.amtMaxBuyOrder,
+            rgCompactSellOrders: orderBook.rgCompactSellOrders,
+            rgCompactBuyOrders: orderBook.rgCompactBuyOrders
         };
     }
 
@@ -4177,7 +4047,7 @@
             const appid = item.appid;
 
             if (cache) {
-                const storage_hash = `orderbook_${appid}+${market_name}`;
+                const storage_hash = `orderbook_v2_${appid}+${market_name}`;
                 storageSession.getItem(storage_hash).
                     then((value) => {
                         if (value != null) {
@@ -4228,7 +4098,7 @@
                 }
 
                 // Store the order book in the session storage.
-                const storage_hash = `orderbook_${item.appid}+${market_name}`;
+                const storage_hash = `orderbook_v2_${item.appid}+${market_name}`;
                 storageSession.setItem(storage_hash, orderbook);
 
                 callback(ERROR_SUCCESS, orderbook, false);
@@ -4418,19 +4288,6 @@
 
         // fees.amount should equal the passed in amount
         return fees;
-    }
-
-    // Clamps cur between min and max (inclusive).
-    function clamp(cur, min, max) {
-        if (cur < min) {
-            cur = min;
-        }
-
-        if (cur > max) {
-            cur = max;
-        }
-
-        return cur;
     }
 
     // Strangely named function, it actually works out the fees and buyer price for a seller price
@@ -4915,7 +4772,7 @@
         const itemQueue = makePriceQueue(itemQueueWorker, (item) => item.ignoreErrors, false);
 
         function itemQueueWorker(item, ignoreErrors, callback) {
-            const priceInfo = getPriceInformationFromItem(item);
+            const limits = getPriceLimits(item);
 
             let failed = 0;
             const itemName = item.name || item.description.name;
@@ -4951,13 +4808,7 @@
                             logConsole('============================');
                             logConsole(itemName);
 
-                            const sellPrice = calculateSellPriceBeforeFees(
-                                history,
-                                orderbook,
-                                true,
-                                priceInfo.minPriceBeforeFees,
-                                priceInfo.maxPriceBeforeFees
-                            );
+                            const sellPrice = calculateSellPrice(history, orderbook, true, limits);
 
 
                             logConsole(`Sell price: ${sellPrice / 100.0} (${market.getPriceIncludingFees(sellPrice) / 100.0})`);
@@ -5521,7 +5372,7 @@
                         return callback(false, cachedListings);
                     }
 
-                    const sellPrice = calculateSellPriceBeforeFees(null, orderbook, false, 0, 65535);
+                    const sellPrice = calculateSellPrice(null, orderbook, false, { minimum: 0, maximum: 65535 });
 
                     const itemPrice = sellPrice == 65535
                         ? '∞'
