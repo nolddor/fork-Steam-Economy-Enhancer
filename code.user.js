@@ -4,7 +4,7 @@
 // @namespace    https://github.com/Nuklon
 // @author       Nuklon
 // @license      MIT
-// @version      7.5.4
+// @version      7.5.5
 // @description  Enhances the Steam Inventory and Steam Market.
 // @match        https://steamcommunity.com/id/*/inventory*
 // @match        https://steamcommunity.com/profiles/*/inventory*
@@ -979,7 +979,21 @@
             if (state.reprice) {
                 state.reprice.disabled = state.loading || state.busy || !state.selected.size;
                 state.selectOverpriced.disabled = state.busy || !rows.some(row => priceRating(row) === 'overpriced');
-                state.pricingStatus.textContent = state.pricingNotice || '';
+                state.pricingStatus.replaceChildren();
+
+                if (Array.isArray(state.pricingNotice)) {
+                    for (const part of state.pricingNotice) {
+                        const span = element('span', part.text);
+
+                        if (part.rating) {
+                            span.dataset.seePriceRating = part.rating;
+                        }
+
+                        state.pricingStatus.append(span);
+                    }
+                } else {
+                    state.pricingStatus.textContent = state.pricingNotice || '';
+                }
             }
 
             state.count.textContent = `Showing ${rows.length} / ${state.rows.length} items · ${state.selected.size} selected`;
@@ -1370,7 +1384,30 @@
                     publish();
                 }
 
-                state.pricingNotice = failed ? 'Some prices could not be checked.' : 'Prices checked. Red: overpriced, yellow: underpriced, green: fair, purple: skipped.';
+                if (failed) {
+                    state.pricingNotice = 'Some prices could not be checked.';
+                } else {
+                    const counts = { overpriced: 0, underpriced: 0, fair: 0, skipped: 0 };
+
+                    for (const row of state.rows) {
+                        const rating = priceRating(row);
+
+                        if (rating in counts) {
+                            counts[rating]++;
+                        }
+                    }
+
+                    state.pricingNotice = [
+                        { text: 'Prices checked. ' },
+                        { text: `${counts.overpriced} overpriced`, rating: 'overpriced' },
+                        { text: ', ' },
+                        { text: `${counts.underpriced} underpriced`, rating: 'underpriced' },
+                        { text: ', ' },
+                        { text: `${counts.fair} fair`, rating: 'fair' },
+                        { text: ', ' },
+                        { text: `${counts.skipped} skipped`, rating: 'skipped' },
+                    ];
+                }
             } catch (error) {
                 if (!signal.aborted) {
                     state.rows.filter(row => !checked.has(row) && !row.priceCheckError && !row.priceCheckSkipped)
@@ -3326,6 +3363,10 @@
             .see-orders [data-see-price-rating=unchecked] { color:#70b8ff; }
             .see-orders [data-see-price-rating=unavailable] { color:#9a9fa5; }
             .see-orders [data-see-price-rating=skipped] { color:#ba73c4; }
+            .see-price-status [data-see-price-rating=overpriced] { color:#ff9592; }
+            .see-price-status [data-see-price-rating=underpriced] { color:#f5e147; }
+            .see-price-status [data-see-price-rating=fair] { color:#9dc473; }
+            .see-price-status [data-see-price-rating=skipped] { color:#ba73c4; }
             .see-modern-market .see-row-action { display:grid; place-items:center; width:30px; padding:0; color:white; }
             .see-row-action::before { content:''; width:14px; height:14px; background:currentColor; }
             .see-modify::before { clip-path:polygon(7% 72%, 66% 13%, 87% 34%, 28% 93%, 7% 93%, 7% 72%, 73% 6%, 81% 0, 100% 19%, 94% 27%, 73% 6%); }
