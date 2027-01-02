@@ -4,7 +4,7 @@
 // @namespace    https://github.com/Nuklon
 // @author       Nuklon
 // @license      MIT
-// @version      7.5.3
+// @version      7.5.4
 // @description  Enhances the Steam Inventory and Steam Market.
 // @match        https://steamcommunity.com/id/*/inventory*
 // @match        https://steamcommunity.com/profiles/*/inventory*
@@ -3985,56 +3985,15 @@
         );
     };
 
-    function buildOrderBook(data) {
+    function readOrderBook(data) {
         if (!data || !data.success || !data.data) {
             return null;
         }
 
-        const orderBook = data.data;
-
-        const buildGraph = (compactOrders) => {
-            const graph = [];
-
-            if (!Array.isArray(compactOrders)) {
-                return graph;
-            }
-
-            for (let i = 0; i < compactOrders.length; i += 2) {
-                const price = parseInt(compactOrders[i], 10);
-                const quantity = parseInt(compactOrders[i + 1], 10);
-
-                if (isNaN(price) || isNaN(quantity)) {
-                    continue;
-                }
-
-                graph.push([
-                    price / 100,
-                    quantity,
-                    ''
-                ]);
-            }
-
-            return graph;
-        };
-
-        return {
-            success: 1,
-            highest_buy_order: orderBook.amtMaxBuyOrder != null ? parseInt(orderBook.amtMaxBuyOrder, 10) : 0,
-            lowest_sell_order: orderBook.amtMinSellOrder != null ? parseInt(orderBook.amtMinSellOrder, 10) : 0,
-            buy_order_graph: buildGraph(orderBook.rgCompactBuyOrders),
-            sell_order_graph: buildGraph(orderBook.rgCompactSellOrders),
-            cBuyOrders: orderBook.cBuyOrders,
-            cSellOrders: orderBook.cSellOrders,
-            eCurrency: orderBook.eCurrency,
-            // Raw Steam fields, consumed by the shared calculateMarketReference pricing.
-            amtMinSellOrder: orderBook.amtMinSellOrder,
-            amtMaxBuyOrder: orderBook.amtMaxBuyOrder,
-            rgCompactSellOrders: orderBook.rgCompactSellOrders,
-            rgCompactBuyOrders: orderBook.rgCompactBuyOrders
-        };
+        return data.data;
     }
 
-    // Get the order book for this item in the market, with more information.
+    // Get the order book for this item in the market.
     SteamMarket.prototype.getOrderBook = function (item, cache, callback) {
         try {
             const market_name = getMarketHashName(item);
@@ -4090,7 +4049,7 @@
                     return;
                 }
 
-                const orderbook = buildOrderBook(data?.data);
+                const orderbook = readOrderBook(data?.data);
 
                 if (orderbook == null) {
                     callback(ERROR_DATA, null);
@@ -4978,6 +4937,28 @@
             return new Promise(resolve => setTimeout(resolve, ms));
         }
 
+        // Renders Steam's compact [price, quantity, ...] order book arrays as table rows.
+        function orderBookRows(compactOrders) {
+            if (!Array.isArray(compactOrders)) {
+                return '';
+            }
+
+            const levels = [];
+
+            for (let i = 0; i + 1 < compactOrders.length; i += 2) {
+                const price = Number(compactOrders[i]);
+                const quantity = Number(compactOrders[i + 1]);
+
+                if (Number.isFinite(price) && Number.isFinite(quantity)) {
+                    levels.push([price, quantity]);
+                }
+            }
+
+            return levels.slice(0, 10).map(([price, quantity]) =>
+                `<tr><td align="right">${formatPrice(price)}</td><td align="right">${quantity}</td></tr>`
+            ).join('');
+        }
+
         async function updateInventorySelection(selectedItem) {
             if (getSettingWithDefault(SETTING_QUICK_SELL_BUTTONS) != 1) {
                 return;
@@ -5052,13 +5033,8 @@
                         return;
                     }
 
-                    const sellRows = (orderbook.sell_order_graph || []).slice(0, 10).map(([price, qty]) =>
-                        `<tr><td align="right">${formatPrice(Math.round(price * 100))}</td><td align="right">${qty}</td></tr>`
-                    ).join('');
-
-                    const buyRows = (orderbook.buy_order_graph || []).slice(0, 10).map(([price, qty]) =>
-                        `<tr><td align="right">${formatPrice(Math.round(price * 100))}</td><td align="right">${qty}</td></tr>`
-                    ).join('');
+                    const sellRows = orderBookRows(orderbook.rgCompactSellOrders);
+                    const buyRows = orderBookRows(orderbook.rgCompactBuyOrders);
 
                     const groupMain = $(`<div id="listings_group">
                         <div>
@@ -5074,25 +5050,25 @@
                     baseLink.next().append(groupMain);
 
                     // Generate quick sell buttons.
-                    let prices = [];
+                    const buyOrder = Number(orderbook.amtMaxBuyOrder);
+                    const lowestSell = Number(orderbook.amtMinSellOrder);
+                    const priceList = [];
 
-                    if (orderbook != null && orderbook.highest_buy_order != null) {
-                        prices.push(parseInt(orderbook.highest_buy_order));
+                    if (buyOrder > 0) {
+                        priceList.push(buyOrder);
                     }
 
-                    if (orderbook != null && orderbook.lowest_sell_order != null) {
+                    if (lowestSell > 0) {
                         // Transaction volume must be separable into three or more parts (no matter if equal): valve+publisher+seller.
-                        if (parseInt(orderbook.lowest_sell_order) > 3) {
-                            prices.push(parseInt(orderbook.lowest_sell_order) - 1);
+                        if (lowestSell > 3) {
+                            priceList.push(lowestSell - 1);
                         }
 
-                        prices.push(parseInt(orderbook.lowest_sell_order));
+                        priceList.push(lowestSell);
                     }
 
-                    prices = prices.filter((v, i) => prices.indexOf(v) === i).sort((a, b) => a - b);
-
                     let buttons = '<div id="price_buttons">';
-                    prices.forEach((e) => {
+                    [...new Set(priceList)].sort((a, b) => a - b).forEach((e) => {
                         buttons += `<a class="item_market_action_button item_market_action_button_green quick_sell" id="quick_sell${e}">
                             <span class="item_market_action_button_edge item_market_action_button_left"></span>
                             <span class="item_market_action_button_contents">${formatPrice(e)}</span>
@@ -5105,7 +5081,7 @@
                     ownerActions.append(buttons);
 
                     ownerActions.append(`<div id="sell_button" style="display:flex">
-                        <input id="quick_sell_input" style="background-color: black;color: white;border: transparent;max-width:65px;text-align:center;" type="number" value="${((orderbook.lowest_sell_order || 0) / 100).toFixed(2)}" step="0.01" />&nbsp;
+                        <input id="quick_sell_input" style="background-color: black;color: white;border: transparent;max-width:65px;text-align:center;" type="number" value="${(lowestSell / 100).toFixed(2)}" step="0.01" />&nbsp;
                         <a class="item_market_action_button item_market_action_button_green quick_sell_custom">
                             <span class="item_market_action_button_edge item_market_action_button_left"></span>
                             <span class="item_market_action_button_contents">➜ Sell</span>
