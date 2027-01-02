@@ -4,7 +4,7 @@
 // @namespace    https://github.com/Nuklon
 // @author       Nuklon
 // @license      MIT
-// @version      7.5.0
+// @version      7.5.1
 // @description  Enhances the Steam Inventory and Steam Market.
 // @match        https://steamcommunity.com/id/*/inventory*
 // @match        https://steamcommunity.com/profiles/*/inventory*
@@ -39,6 +39,7 @@
     const SETTING_MIN_MISC_PRICE = 'SETTING_MIN_MISC_PRICE';
     const SETTING_MAX_MISC_PRICE = 'SETTING_MAX_MISC_PRICE';
     const SETTING_PRICE_OFFSET = 'SETTING_PRICE_OFFSET';
+    const SETTING_PRICE_MIN_CHECK_PRICE = 'SETTING_PRICE_MIN_CHECK_PRICE';
     const SETTING_PRICE_MIN_LIST_PRICE = 'SETTING_PRICE_MIN_LIST_PRICE';
     const SETTING_PRICE_ALGORITHM = 'SETTING_PRICE_ALGORITHM';
     const SETTING_PRICE_IGNORE_LOWEST_Q = 'SETTING_PRICE_IGNORE_LOWEST_Q';
@@ -69,6 +70,7 @@
         SETTING_MIN_MISC_PRICE: 0.05,
         SETTING_MAX_MISC_PRICE: 10,
         SETTING_PRICE_OFFSET: 0.00,
+        SETTING_PRICE_MIN_CHECK_PRICE: 0.00,
         SETTING_PRICE_MIN_LIST_PRICE: 0.03,
         SETTING_PRICE_ALGORITHM: 1,
         SETTING_PRICE_IGNORE_LOWEST_Q: 1,
@@ -1189,19 +1191,24 @@
                 return 'unavailable';
             }
 
+            if (row.priceCheckSkipped) {
+                return 'skipped';
+            }
+
             return row.referencePrice == null ? 'unchecked' : row.price > row.referencePrice ? 'overpriced' : row.price < row.referencePrice ? 'underpriced' : 'fair';
         }
 
         function priceRatingLabel(row) {
-            return { overpriced: 'Overpriced', underpriced: 'Underpriced', fair: 'Fair price', unchecked: 'Price not checked' }[priceRating(row)];
+            return { overpriced: 'Overpriced', underpriced: 'Underpriced', fair: 'Fair price', unchecked: 'Price not checked', skipped: 'Price skipped' }[priceRating(row)];
         }
 
         function renderPriceRating(row, cell, state) {
             const rating = priceRating(row);
             cell.dataset.seePriceRating = rating;
             cell.title = row.priceCheckError ? `Price unavailable: ${row.priceCheckError}`
-                : row.referencePrice == null ? 'Price not checked'
-                    : `Calculated price: ${money(row.referencePrice, row.currency)} · ${priceRatingLabel(row)}`;
+                : row.priceCheckSkipped ? 'Price skipped.'
+                    : row.referencePrice == null ? 'Price not checked'
+                        : `Calculated price: ${money(row.referencePrice, row.currency)} · ${priceRatingLabel(row)}`;
 
             if (row.referencePrice != null && !row.priceCheckError && !isCommodityListing(row, state)) {
                 cell.title += ' Market reference for this item type; instance attributes may affect value.';
@@ -1276,9 +1283,22 @@
                     renderOrders(state);
                 }
 
+                const minCheckPrice = Math.round(pricingSetting('SETTING_PRICE_MIN_CHECK_PRICE', 0) * 100);
+
                 for (const row of sortedRows(state, state.rows)) {
                     delete row.priceCheckError;
+                    delete row.priceCheckSkipped;
                     dirty.add(row);
+
+                    // row.price is the buyer-paid total including fees; the setting
+                    // refers to the listing price the seller chose.
+                    const listingPrice = Number.isFinite(row.seller) ? row.seller : row.sellerText ? numberFromPrice(row.sellerText) : row.price;
+
+                    if (listingPrice <= minCheckPrice) {
+                        row.priceCheckSkipped = true;
+                        continue;
+                    }
+
                     // Non-commodity items also expose aggregate prices by exact item name.
                     // The commodity flag controls the listing UI, not price-query support.
                     const { appid, name, currency, key } = priceIdentity(row);
@@ -1353,10 +1373,10 @@
                     publish();
                 }
 
-                state.pricingNotice = failed ? 'Some prices could not be checked.' : 'Price check complete. Red: overpriced; yellow: underpriced; green: fair.';
+                state.pricingNotice = failed ? 'Some prices could not be checked.' : 'Prices checked. Red: overpriced, yellow: underpriced, green: fair, purple: skipped.';
             } catch (error) {
                 if (!signal.aborted) {
-                    state.rows.filter(row => !checked.has(row) && !row.priceCheckError)
+                    state.rows.filter(row => !checked.has(row) && !row.priceCheckError && !row.priceCheckSkipped)
                         .forEach(row => unavailable(row, `Not checked because the price check stopped: ${error.message}`));
                     state.pricingNotice = `Price check stopped: ${error.message} Refresh to retry.`;
                 }
@@ -3308,6 +3328,7 @@
             .see-orders [data-see-price-rating=fair] { color:#9dc473; }
             .see-orders [data-see-price-rating=unchecked] { color:#70b8ff; }
             .see-orders [data-see-price-rating=unavailable] { color:#9a9fa5; }
+            .see-orders [data-see-price-rating=skipped] { color:#ba73c4; }
             .see-modern-market .see-row-action { display:grid; place-items:center; width:30px; padding:0; color:white; }
             .see-row-action::before { content:''; width:14px; height:14px; background:currentColor; }
             .see-modify::before { clip-path:polygon(7% 72%, 66% 13%, 87% 34%, 28% 93%, 7% 93%, 7% 72%, 73% 6%, 81% 0, 100% 19%, 94% 27%, 73% 6%); }
@@ -6332,6 +6353,10 @@
                 <input type="checkbox" id="${SETTING_PRICE_IGNORE_LOWEST_Q}" ${getSettingWithDefault(SETTING_PRICE_IGNORE_LOWEST_Q) == 1 ? 'checked' : ''}>
             </div>
             <div style="margin-top:6px;">
+                Don't check market listings with prices of and below:&nbsp;
+                <input type="number" step="0.01" id="${SETTING_PRICE_MIN_CHECK_PRICE}">
+            </div>
+            <div style="margin-top:6px;">
                 Don't list market listings with prices of and below:&nbsp;
                 <input type="number" step="0.01" id="${SETTING_PRICE_MIN_LIST_PRICE}">
             </div>
@@ -6379,9 +6404,7 @@
         visibility.className = 'see-button-settings';
         const legend = document.createElement('legend');
         legend.textContent = 'Inventory action buttons';
-        const help = document.createElement('p');
-        help.textContent = 'Bulk sell is always available when items are selected.';
-        visibility.append(legend, help);
+        visibility.append(legend);
 
         for (const setting of inventoryButtonSettings) {
             const label = document.createElement('label');
